@@ -42,7 +42,7 @@ DSH 的用户级插件，**Web UI 与桌面端通用**：侧边栏拆成「工�
 
 ## 版本要求
 
-插件依赖 DSH 0.2 的 bundle 层 + client-modules 装载机制，**要求 DSH ≥ 0.2.0-rc.2**（`package.json` 的 `engines.dsh`；开发对照 0.2.1-alpha.1）。0.2 桌面端与 `dsh web` 跑的是同一套 Web 前端与同一套插件机制，因此插件代码只有一份，桌面端同样可用。
+插件依赖 DSH 0.2 的 bundle 层 + client-modules 装载机制，**要求 DSH ≥ 0.2.2-rc.5**（`package.json` 的 `engines.dsh`；当前按桌面端 **0.2.2-rc.5** 对齐，开发类型包为 0.2.2-rc.5、客户端分叉锚为 0.2.1-alpha.1）。0.2 桌面端与 `dsh web` 跑的是同一套 Web 前端与同一套插件机制，因此插件代码只有一份，桌面端同样可用。
 
 > 从 0.1.x 时代装过插件的，先读「从旧版升级」——仓库目录结构和插件包位置都变了。
 
@@ -83,12 +83,13 @@ npm install -g @deepseek-ai/dsh
 ```bash
 git clone https://github.com/tvrpdfe/dsh-chat-manager.git
 cd dsh-chat-manager
-npm install
+npm install --legacy-peer-deps
 npm run build
 ```
 
+> `--legacy-peer-deps` 是必需的：`@deepseek-ai/cordis` 的 `cordis-plugin-loader` peerOptional 与 npm 的严格 peer 解析冲突，普通 `npm install` 会 ERESOLVE 退出。
 > **仓库根目录就是插件包本身**（`package.json` 声明 `dsh.bundle.patch`），所以之后安装命令直接指向这个克隆目录即可。
-> 插件包随仓库分发构建产物 `lib/`，但仍建议自己跑一次 `npm install && npm run build`，保证产物与本机 Node 版本一致。
+> 插件包随仓库分发构建产物 `lib/`，但仍建议自己跑一次 `npm install --legacy-peer-deps && npm run build`，保证产物与本机 Node 版本一致。
 
 ### 第 2 步：装到你用的界面
 

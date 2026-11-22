@@ -1399,6 +1399,7 @@ export { apply, inject, name }
 // `ensureWindowsFolderAccess` itself (the same bundle the Host runs) against
 // real folders and DSH's own grant.
 export { planSessionArtifactRemoval }
+export { planSectionFillHeight } from './shared/fill-height.ts'
 export { pickSessionArtifactPath, planActivityGate, planDeleteAccounting } from './shared/delete-plan.ts'
 export { chatFolderSectionText, chatFolderState, chatFolderStateFor, chatPromptTrigger, SUBAGENT_ORIGIN } from './shared/prompt-section.ts'
 export {

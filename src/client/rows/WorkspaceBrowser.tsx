@@ -14,7 +14,10 @@
  * are slot entries with their own behavior, so this component threads no
  * action callbacks and hosts no action surface.
  */
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode,
+  useEffect, useMemo, useRef, useState, useSyncExternalStore,
+} from 'react'
 import clsx from 'clsx'
 import {
   Button, IconArchiveCheckOutlineRegular, IconArchiveOffOutlineRegular, IconArchiveOutlineRegular,
@@ -42,6 +45,7 @@ import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 import { ChatSection, type ChatSearchHits } from '../addon/ChatSection.tsx'
 import { deletedIdsSource, pruneDeletedIds, runChatFlow, setChatRuntimeSnapshot } from '../addon/chat-runtime.ts'
+import { useFillHeight } from '../addon/use-fill-height.ts'
 import { isUnderChatRoot } from '../../shared/paths.ts'
 import css from './WorkspaceBrowser.module.css'
 
@@ -1004,24 +1008,39 @@ export function WorkspaceBrowser({
   }, [normalizedChatQuery, chatSearch])
   const splitRef = useRef<HTMLDivElement | null>(null)
   const [splitRatio, setSplitRatio] = useState(0.5)
+  // The section is seated in a max-content shell row, so `flex: 1` cannot fill
+  // the scrollport: measure the remainder and write it as an inline height.
+  const [fillRef, fillHeight] = useFillHeight(wide)
   // The divider drags the workspace/chat boundary; each side keeps room for its
   // header and one row (80px), and the clamp yields under a very short region.
-  const startSplitDrag = (event: { preventDefault: () => void }): void => {
+  const startSplitDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const element = splitRef.current
+    if (element === null || event.button !== 0) return
     event.preventDefault()
-    const onMove = (moveEvent: MouseEvent): void => {
-      const element = splitRef.current
-      if (element === null) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    // Flex percentages resolve against the padded box's content height, and the
+    // divider's own height is part of the same box: reserve both so each pane
+    // still holds its header plus one row (80px) after flex-shrink.
+    const dividerHeight = event.currentTarget.offsetHeight
+    const style = getComputedStyle(element)
+    const paddingTop = Number.parseFloat(style.paddingTop) || 0
+    const innerHeight = element.clientHeight - paddingTop - (Number.parseFloat(style.paddingBottom) || 0)
+    if (innerHeight < 1) return
+    const minFraction = Math.min((80 + dividerHeight) / innerHeight, 0.45)
+    const move = (moveEvent: PointerEvent): void => {
       const rect = element.getBoundingClientRect()
       if (rect.height < 1) return
-      const minFraction = Math.min(80 / rect.height, 0.45)
-      setSplitRatio(Math.min(1 - minFraction, Math.max(minFraction, (moveEvent.clientY - rect.top) / rect.height)))
+      const ratio = (moveEvent.clientY - rect.top - paddingTop) / innerHeight
+      setSplitRatio(Math.min(1 - minFraction, Math.max(minFraction, ratio)))
     }
-    const onUp = (): void => {
-      document.removeEventListener('mousemove', onMove)
-      document.removeEventListener('mouseup', onUp)
+    const finish = (): void => {
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', finish)
+      element.removeEventListener('pointercancel', finish)
     }
-    document.addEventListener('mousemove', onMove)
-    document.addEventListener('mouseup', onUp)
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', finish)
+    element.addEventListener('pointercancel', finish)
   }
   const ungroupedMemberIds = useMemo(() => {
     const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
@@ -1338,7 +1357,11 @@ export function WorkspaceBrowser({
   }
 
   return (
-    <div className={clsx(css.root, !wide && css.rail)}>
+    <div
+      ref={fillRef}
+      className={clsx(css.root, !wide && css.rail)}
+      style={fillHeight === null ? undefined : { height: `${fillHeight}px` }}
+    >
       <div className={css.sectionHeader}>
         {wide && (
           <span className={clsx(css.sectionLabel, css.wide, searchExpanded && css.sectionLabelHidden)}>
@@ -1559,7 +1582,7 @@ export function WorkspaceBrowser({
                   )}
             </div>
           </div>
-          <div className={css.divider} onMouseDown={startSplitDrag} />
+          <div className={css.divider} onPointerDown={startSplitDrag} />
           <div className={css.pane} style={{ flexBasis: `${((1 - splitRatio) * 100).toFixed(2)}%` }}>
             <ChatSection
               wide={wide}

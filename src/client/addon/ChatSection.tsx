@@ -96,6 +96,8 @@ export function ChatSection({
   const rowCurrentId = panelActive ? undefined : currentId
   const searchRootRef = useRef<HTMLDivElement | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const sectionRef = useRef<HTMLDivElement | null>(null)
+  const chatListRef = useRef<HTMLDivElement | null>(null)
 
   // Chat membership plus the shipped visibility rules: archived rows follow the
   // SAME filter the workspace pane is showing (one control, one answer in both
@@ -134,6 +136,25 @@ export function ChatSection({
   }, [wide, searchExpanded])
 
   useEffect(() => {
+    const element = sectionRef.current
+    if (!wide || element === null) return
+    // The shell's scroll hand-off listens for wheel events on the sidebar
+    // scroll area in the bubble phase and redirects them to the section
+    // scroller it bound (the workspace list). Keep the chat pane's wheel
+    // events native: stop the bubble here, never prevent the default. While
+    // the shell viewport can still scroll down, `.chatList` is hidden by the
+    // container query; the shell must keep that gesture, or the chat list
+    // would be stranded with neither container able to move.
+    const onWheel = (event: WheelEvent): void => {
+      const list = chatListRef.current
+      if (list !== null && getComputedStyle(list).overflowY === 'hidden') return
+      event.stopPropagation()
+    }
+    element.addEventListener('wheel', onWheel, { passive: true })
+    return () => { element.removeEventListener('wheel', onWheel) }
+  }, [wide])
+
+  useEffect(() => {
     if (!wide || !searchExpanded) return
     const onClick = (event: MouseEvent): void => {
       if (!(event.target instanceof Node) || searchRootRef.current?.contains(event.target) === true) return
@@ -148,7 +169,7 @@ export function ChatSection({
   if (!wide) return null
   const now = Date.now()
   return (
-    <div className={css.chatSection}>
+    <div ref={sectionRef} className={css.chatSection}>
       <div className={css.sectionHeader}>
         <span className={clsx(css.sectionLabel, css.wide, searchExpanded && css.sectionLabelHidden)}>
           {t('chat.section')}
@@ -214,28 +235,26 @@ export function ChatSection({
           </Tooltip>
         </div>
       </div>
-      <div className={clsx(css.treeBody, css.wide, css.chatList)}>
-        <div className={clsx(css.list, css.flatList)} role="tree" aria-label={t('chat.section')}>
-          {shown.length === 0 && (
-            <div className={css.empty}>
-              {normalizedQuery === '' ? t('chat.empty') : searching ? t('search.pending') : t('search.noMatches')}
-            </div>
-          )}
-          {shown.map(node => (
-            <SessionNodeItem
-              key={node.id}
-              node={node}
-              currentId={rowCurrentId}
-              now={now}
-              onOpen={open}
-              onRenameRequest={onRenameRequest}
-              renderSlot={renderSlot}
-              t={t}
-            />
-          ))}
-        </div>
-        <span className={css.fade} />
+      <div ref={chatListRef} className={css.chatList} role="tree" aria-label={t('chat.section')}>
+        {shown.length === 0 && (
+          <div className={css.empty}>
+            {normalizedQuery === '' ? t('chat.empty') : searching ? t('search.pending') : t('search.noMatches')}
+          </div>
+        )}
+        {shown.map(node => (
+          <SessionNodeItem
+            key={node.id}
+            node={node}
+            currentId={rowCurrentId}
+            now={now}
+            onOpen={open}
+            onRenameRequest={onRenameRequest}
+            renderSlot={renderSlot}
+            t={t}
+          />
+        ))}
       </div>
+      <span className={css.fade} />
     </div>
   )
 }
