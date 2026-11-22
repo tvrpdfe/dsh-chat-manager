@@ -1,6 +1,6 @@
-diff --git "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\tree.ts" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\tree.ts"
+diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\tree.ts" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\tree.ts"
 index eb67d0e..0a31449 100644
---- "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\tree.ts"
+--- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\tree.ts"
 +++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\tree.ts"
 @@ -18,4 +18,7 @@ import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
  export const UNGROUPED_KEY = ''

@@ -17,11 +17,14 @@ import { PLATFORM_SEEDS } from './platform-seeds.mjs'
 
 /**
  * The upstream commit this fork is anchored to — the revision AGENTS.md's fork
- * table ("22 个文件中 15 个逐字节一致、7 个带插件增量，插件另有 5 个自有文件")
- * describes. The local checkout may have moved past it, which the run reports
- * instead of printing a revision nobody compares: a moved anchor means the
- * table has to be re-derived, so it exits non-zero unless
+ * table describes. The local checkout may have moved past it, which the run
+ * reports instead of printing a revision nobody compares: a moved anchor means
+ * the table has to be re-derived, so it exits non-zero unless
  * `--allow-moved-anchor` says the new revision is being adopted deliberately.
+ *
+ * The counts themselves live in AGENTS.md and in the `_summary.txt` this run
+ * writes, never here: a number duplicated in a comment goes stale the moment
+ * the fork changes, and this file cannot notice that.
  */
 const ANCHOR_SHA = '5badb15'
 
@@ -133,7 +136,17 @@ for (const relative of upstreamFiles) {
     diff = error.stdout
   }
   fs.writeFileSync(record, diff)
-  divergent.push(`${relative} (${diff.split('\n').filter(line => line.startsWith('+') || line.startsWith('-')).length} changed lines)`)
+  const changedLines = diff.split('\n').filter(line => line.startsWith('+') || line.startsWith('-')).length
+  if (changedLines === 0) {
+    // Bytes differ but git rendered no `+`/`-` line, so the difference is not
+    // text to git at all. A checkout with `core.autocrlf` gives every file the
+    // other line ending while the content is unchanged, and recording that as a
+    // divergence reports total drift for a fork nobody touched. Fail instead:
+    // the record would be unreadable, and the counts in AGENTS.md would be wrong.
+    failures.push(`${relative}: bytes differ but the diff has no changed lines (line endings?)`)
+    continue
+  }
+  divergent.push(`${relative} (${changedLines} changed lines)`)
 }
 
 const revision = upstreamRevision()

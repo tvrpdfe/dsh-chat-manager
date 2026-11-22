@@ -8,6 +8,15 @@
  * and the floor without a DOM.
  */
 
+/**
+ * Smallest section height on a degenerate window: header, divider and one row.
+ *
+ * The hook's default, the decision table and `.scratch/accept14-layout.mjs` all
+ * read this one value, so a change to the floor cannot leave one of them
+ * asserting against a stale number.
+ */
+export const DEFAULT_SECTION_MIN_HEIGHT = 160
+
 /** Inputs of the fill-height plan, all read from one measurement. */
 export interface FillHeightInput {
   /** The scroll viewport's visible height (`scrollport.clientHeight`). */

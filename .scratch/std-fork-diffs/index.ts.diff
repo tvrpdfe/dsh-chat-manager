@@ -1,6 +1,6 @@
-diff --git "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\index.ts" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\index.ts"
-index cdf3214..f94eb0d 100644
---- "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\index.ts"
+diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\index.ts" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\index.ts"
+index cdf3214..52dcba6 100644
+--- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\index.ts"
 +++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\index.ts"
 @@ -15,4 +15,9 @@
   * its relative time and its trailing status line. Export discipline:
@@ -46,7 +46,7 @@ index cdf3214..f94eb0d 100644
 +import { ArchivedSessionsPage } from './addon/ArchivedSessionsPage.tsx'
 +import {
 +  chatManagerEn, chatManagerZh, chatRuntimeSource, chatStateSource, performSessionDelete,
-+  refreshChatState, rpcPost, setRefreshSessions,
++  refreshChatState, rpcPost, sessionDeleteBusySource, setForgetSession, setRefreshSessions,
 +} from './addon/chat-runtime.ts'
 +import type { ChatManagerKey } from './addon/chat-runtime.ts'
 +import { samePath } from '../shared/paths.ts'
@@ -68,7 +68,7 @@ index cdf3214..f94eb0d 100644
 +
  /**
   * Required services (cordis fiber inject). The target slots are declared by
-@@ -119,6 +142,38 @@ export function apply(ctx: Context): void {
+@@ -119,6 +142,44 @@ export function apply(ctx: Context): void {
      ctx, ctx.remote.directoryPicker, workspaces, sessions, viewInstance.actions, notify,
    )
 -  ctx.slots.provideRoot({ hooks: { workspaces: workspaces.list } })
@@ -84,7 +84,13 @@ index cdf3214..f94eb0d 100644
 +  // callback instead of leaving a stale one holding this instance's `sessions`.
 +  ctx.effect(() => {
 +    setRefreshSessions(() => { void sessions.refresh() })
-+    return () => { setRefreshSessions(null) }
++    // A delete is terminal: the conversation panel must not stay on a session
++    // the Host can no longer list (an archive, by contrast, can be restored).
++    setForgetSession((sessionId) => { uiWorkspace.forgetSession(sessionId) })
++    return () => {
++      setRefreshSessions(null)
++      setForgetSession(null)
++    }
 +  }, 'dsh-chat-manager: session refresh hook')
 +  void refreshChatState().catch(() => {})
 +  // `refreshChatState` already retries a few times, but a page whose boot pull
@@ -108,7 +114,7 @@ index cdf3214..f94eb0d 100644
 +  }, 'dsh-chat-manager: chat state recovery')
    const shortcutControls = createWorkspaceShortcutControls()
  
-@@ -229,4 +284,51 @@ export function apply(ctx: Context): void {
+@@ -229,4 +290,51 @@ export function apply(ctx: Context): void {
      showArchived: () => { viewInstance.actions.setArchivedFilter('show') },
    })
 +  // ---- dsh-chat-manager RPC helpers ----
@@ -160,7 +166,7 @@ index cdf3214..f94eb0d 100644
 +
    const browserInjected = (): WorkspaceBrowserInjected => ({
      // Explicit group actions keep their target; unscoped New Session inherits
-@@ -250,5 +352,13 @@ export function apply(ctx: Context): void {
+@@ -250,5 +358,13 @@ export function apply(ctx: Context): void {
      setDirectoryBusy: shortcutControls.directoryBusy,
      dismissForkError: shortcutControls.dismissForkError,
 -    hooks: { directoryFlow: browserFlowSource, hostInfo, workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog },
@@ -175,7 +181,7 @@ index cdf3214..f94eb0d 100644
 +    },
    })
    const pickerInjected = (): WorkspacePickerInjected => ({
-@@ -256,4 +366,18 @@ export function apply(ctx: Context): void {
+@@ -256,4 +372,21 @@ export function apply(ctx: Context): void {
      hooks: { directoryFlow: pickerFlowSource },
    })
 +  // Plugin action: the delete confirmation. One request store is shared by the
@@ -186,21 +192,24 @@ index cdf3214..f94eb0d 100644
 +    requestSessionDelete: (sessionId, displayTitle) => { deleteRequest.set({ sessionId, displayTitle }) },
 +  })
 +  const deleteConfirmInjected = (): SessionDeleteConfirmInjected => ({
-+    hooks: { deleteRequest },
++    hooks: { deleteRequest, deleteBusyRequest: sessionDeleteBusySource },
 +    settleSessionDelete: () => { deleteRequest.set(null) },
++    settleSessionDeleteBusy: () => { sessionDeleteBusySource.set(null) },
 +    // The tombstone plus baseline refresh live in the shared choreography, so a
 +    // delete from the settings page leaves every list in the same state.
-+    deleteSession: performSessionDelete,
++    deleteSession: (sessionId, displayTitle) => performSessionDelete(sessionId, { displayTitle }),
++    stopAndDeleteSession: (sessionId, displayTitle) =>
++      performSessionDelete(sessionId, { displayTitle, stopActivity: true }),
 +  })
    // Each registration declares its owned children in the same call; slot
    // injection follows both the owner and declaration HMR lifetimes.
-@@ -288,4 +412,5 @@ export function apply(ctx: Context): void {
+@@ -288,4 +421,5 @@ export function apply(ctx: Context): void {
      yield ctx.slots.register({ name: 'sidebar.workspaces.session.menu.item', id: 'fork', order: 300, locale: NS, inject: forkInjected }, ForkSessionMenuItem)
      yield ctx.slots.register({ name: 'sidebar.workspaces.session.menu.item', id: 'archive', order: 400, locale: NS, inject: archiveInjected }, ArchiveSessionMenuItem)
 +    yield ctx.slots.register({ name: 'sidebar.workspaces.session.menu.item', id: 'delete', order: 500, locale: NS, inject: deleteInjected }, DeleteSessionMenuItem)
    })
    ctx.slots.inject('sidebar.workspaces.session.row.action', function* () {
-@@ -307,4 +432,7 @@ export function apply(ctx: Context): void {
+@@ -307,4 +441,7 @@ export function apply(ctx: Context): void {
        name: 'shell.overlay', id: 'workspace.row-toast', locale: NS, store: viewStore, inject: rowToastInjected,
      }, RowActionToast)
 +    yield ctx.slots.register({
@@ -208,7 +217,7 @@ index cdf3214..f94eb0d 100644
 +    }, SessionDeleteConfirmDialog)
    })
    ctx.slots.inject('conversation.hero.workspace', () => ctx.slots.register(
-@@ -317,4 +445,20 @@ export function apply(ctx: Context): void {
+@@ -317,4 +454,20 @@ export function apply(ctx: Context): void {
      WorkspacePicker,
    ))
 +  // New Session routing: a workspace-focused Session keeps the shipped
@@ -229,7 +238,7 @@ index cdf3214..f94eb0d 100644
 +  }, ArchivedSessionsPage))
  }
  
-@@ -329,2 +473,21 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
+@@ -329,2 +482,21 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
    return rpcError.code === 'workspace/session-active' ? rpcError.details.activity : undefined
  }
 +

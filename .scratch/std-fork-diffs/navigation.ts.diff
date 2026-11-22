@@ -1,6 +1,6 @@
-diff --git "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\navigation.ts" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\navigation.ts"
-index 61084b7..4711fc9 100644
---- "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\navigation.ts"
+diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\navigation.ts" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\navigation.ts"
+index 61084b7..52074a5 100644
+--- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\navigation.ts"
 +++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\navigation.ts"
 @@ -17,4 +17,5 @@ import type {
  } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -8,7 +8,19 @@ index 61084b7..4711fc9 100644
 +import { runChatFlow } from './addon/chat-runtime.ts'
  import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
  import type { DraftInitializationOptions } from '@deepseek-ai/dsh-client-ui-conversation/client'
-@@ -130,4 +131,14 @@ export class DirectoryBrowseError extends Error {
+@@ -79,4 +80,11 @@ export interface UiWorkspace {
+    */
+   unarchiveSession(sessionId: SessionId): Promise<void>
++  /**
++   * Drop the main view when it is showing a Session that no longer exists.
++   * Deletion has no restore path (unlike archive), so the conversation panel
++   * must not keep rendering a row the Host can never list again.
++   * @param sessionId - the Session the Host just deleted.
++   */
++  forgetSession(sessionId: SessionId): void
+   /**
+    * Pin a Session on the Host, then lead it in its accounts' saved orders
+@@ -130,4 +138,14 @@ export class DirectoryBrowseError extends Error {
  }
  
 +/** Guard source consumed by the chat New-Session routing (plugin wiring). */
@@ -23,7 +35,7 @@ index 61084b7..4711fc9 100644
 +
  /** Implements Workspace archive and directory UI operations. */
  class UiWorkspaceService extends Service implements UiWorkspace {
-@@ -168,4 +179,28 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+@@ -168,4 +186,28 @@ class UiWorkspaceService extends Service implements UiWorkspace {
    }
  
 +  /**
@@ -52,3 +64,16 @@ index 61084b7..4711fc9 100644
 +
    async connectWorkspace(workspaceId: WorkspaceId): Promise<SessionId> {
      const workspace = this.workspaces.list.getSnapshot().items
+@@ -279,4 +321,12 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+   }
+ 
++  forgetSession(sessionId: SessionId): void {
++    // `mainReference` is the authoritative "retained by the main view" handle
++    // (and the thing `clearMain` releases); `selection` may also hold a
++    // subagent address or a restored snapshot, so it is not the test here.
++    if (this.mainReference?.sessionId !== sessionId) return
++    this.clearMain()
++  }
++
+   async pinSession(sessionId: SessionId): Promise<void> {
+     await this.workspaces.pinSession(sessionId)

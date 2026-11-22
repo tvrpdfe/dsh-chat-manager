@@ -1,0 +1,31 @@
+diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\WorkspacePicker.tsx" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\WorkspacePicker.tsx"
+index a8e40b7..4aa0805 100644
+--- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\WorkspacePicker.tsx"
++++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\WorkspacePicker.tsx"
+@@ -10,5 +10,5 @@
+  */
+ import type { ReactNode, RefObject } from 'react'
+-import { useCallback, useEffect, useState } from 'react'
++import { useCallback, useEffect, useRef, useState } from 'react'
+ import {
+   Button, IconFolderCloseRegular, IconPlusOutlineRegular, Menu, Modal, type MenuEntry,
+@@ -74,10 +74,8 @@ export function WorkspacePickFlow({
+   selectedId,
+ }: WorkspacePickFlowProps) {
++  // Without an owner-provided anchor, the menu remains hidden.
++  const absentAnchor = useRef<HTMLElement | null>(null)
+   const workspaceSnapshot = useWorkspaces(state => state)
+   const workspaces = workspaceSnapshot.items
+-  const getAnchorRect = useCallback(
+-    () => anchorRef?.current?.getBoundingClientRect() ?? null,
+-    [anchorRef],
+-  )
+   const [errorOpen, setErrorOpen] = useState(false)
+   const [modalError, setModalError] = useState<string | null>(null)
+@@ -198,5 +196,5 @@ export function WorkspacePickFlow({
+         side={side}
+         portal
+-        getAnchorRect={getAnchorRect}
++        anchorRef={anchorRef ?? absentAnchor}
+       />
+       {open && !addIsTheOnlyEntry && !menuIsEmpty && workspaceSnapshot.phase === 'pending' && <div className={css.menuStatus} role="status">{t('picker.loading')}</div>}

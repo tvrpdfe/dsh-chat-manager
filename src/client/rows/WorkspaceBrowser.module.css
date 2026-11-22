@@ -643,16 +643,24 @@
   min-width: 0;
 }
 
-/* The chat column's own scroller: geometry mirrors the wide workspace seat, so
-   both panes draw the same scrollbar inset and rows align. */
+/* The chat column's own scroller. It lands on the same right edge as `.list`
+   inside `.listArea`: `.root` already pads by `--dsh-session-list-edge-inset`,
+   so the negative margin cancels that padding and the seat then repeats the
+   `padding-right` formula the workspace rows use (edge inset minus scrollbar
+   minus offset). Both seats are expressed in the fork's own aliases, so neither
+   can drift from the other when a shell value moves. */
 .chatList {
   flex: 1;
   min-height: 0;
   display: block;
   margin-left: -4px;
-  margin-right: calc(2px - var(--dsh-sidebar-inline-padding));
+  margin-right: calc(var(--dsh-session-list-scrollbar-offset) - var(--dsh-session-list-edge-inset));
   padding-left: 4px;
-  padding-right: calc(var(--dsh-sidebar-inline-padding) - var(--dsh-scrollbar-width) - 2px);
+  padding-right: calc(
+    var(--dsh-session-list-edge-inset)
+    - var(--dsh-session-list-scrollbar-width)
+    - var(--dsh-session-list-scrollbar-offset)
+  );
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;

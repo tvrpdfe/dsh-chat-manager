@@ -1024,13 +1024,13 @@ export function WorkspaceBrowser({
     const dividerHeight = event.currentTarget.offsetHeight
     const style = getComputedStyle(element)
     const paddingTop = Number.parseFloat(style.paddingTop) || 0
-    const innerHeight = element.clientHeight - paddingTop - (Number.parseFloat(style.paddingBottom) || 0)
-    if (innerHeight < 1) return
-    const minFraction = Math.min((80 + dividerHeight) / innerHeight, 0.45)
+    const boxHeight = element.clientHeight - paddingTop - (Number.parseFloat(style.paddingBottom) || 0)
+    if (boxHeight < 1) return
+    const minFraction = Math.min((80 + dividerHeight) / boxHeight, 0.45)
     const move = (moveEvent: PointerEvent): void => {
       const rect = element.getBoundingClientRect()
       if (rect.height < 1) return
-      const ratio = (moveEvent.clientY - rect.top - paddingTop) / innerHeight
+      const ratio = (moveEvent.clientY - rect.top - paddingTop) / boxHeight
       setSplitRatio(Math.min(1 - minFraction, Math.max(minFraction, ratio)))
     }
     const finish = (): void => {

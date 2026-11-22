@@ -1,23 +1,27 @@
-diff --git "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.tsx" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.tsx"
-index 3c900b2..2c7587a 100644
---- "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.tsx"
+diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.tsx" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.tsx"
+index 3c900b2..eb51add 100644
+--- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.tsx"
 +++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.tsx"
-@@ -15,5 +15,5 @@
+@@ -15,5 +15,8 @@
   * action callbacks and hosts no action surface.
   */
 -import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
++import {
++  type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode,
++  useEffect, useMemo, useRef, useState, useSyncExternalStore,
++} from 'react'
  import clsx from 'clsx'
  import {
-@@ -41,4 +41,7 @@ import { AnimatedRows } from './AnimatedRows.tsx'
+@@ -41,4 +44,8 @@ import { AnimatedRows } from './AnimatedRows.tsx'
  import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
  import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 +import { ChatSection, type ChatSearchHits } from '../addon/ChatSection.tsx'
 +import { deletedIdsSource, pruneDeletedIds, runChatFlow, setChatRuntimeSnapshot } from '../addon/chat-runtime.ts'
++import { useFillHeight } from '../addon/use-fill-height.ts'
 +import { isUnderChatRoot } from '../../shared/paths.ts'
  import css from './WorkspaceBrowser.module.css'
  
-@@ -49,7 +52,7 @@ import css from './WorkspaceBrowser.module.css'
+@@ -49,7 +56,7 @@ import css from './WorkspaceBrowser.module.css'
  const EXPAND_SLIDE_MS = 300
  /** Pause between the latest keystroke and a Host content-search request. */
 -const SEARCH_DEBOUNCE_MS = 250
@@ -27,28 +31,28 @@ index 3c900b2..2c7587a 100644
 +export const SEARCH_QUERY_MAX_CODE_UNITS = 500
  /** Idle Session rows visible per Workspace before the local overflow control. */
  const COLLAPSED_SESSION_LIMIT = 5
-@@ -71,5 +74,5 @@ function collapsedSessionRows(sessions: readonly SessionNode[], limit = COLLAPSE
+@@ -71,5 +78,5 @@ function collapsedSessionRows(sessions: readonly SessionNode[], limit = COLLAPSE
  
  /** Keep controlled input and RPC payload inside the session.search wire contract. */
 -function sanitizeSearchQuery(value: string): string {
 +export function sanitizeSearchQuery(value: string): string {
    const withoutNul = value.replaceAll('\0', '')
    if (withoutNul.length <= SEARCH_QUERY_MAX_CODE_UNITS) return withoutNul
-@@ -248,4 +251,6 @@ type SessionTreeProps = Pick<
+@@ -248,4 +255,6 @@ type SessionTreeProps = Pick<
    /** Registry-global pin and archive sets plus the archived-visibility choice. */
    rowState: SessionRowState
 +  /** Plugin exclusions: chat Sessions and deleted tombstones leave the workspace area. */
 +  excludedSessionIds: ReadonlySet<SessionId>
    /** Switch the archived filter back to the default hide-archived view. */
    onLeaveArchivedOnly: () => void
-@@ -280,5 +285,5 @@ function EmptySessions({ rowState, onLeaveArchivedOnly, t }: Pick<SessionTreePro
+@@ -280,5 +289,5 @@ function EmptySessions({ rowState, onLeaveArchivedOnly, t }: Pick<SessionTreePro
  /** The scrolling session tree; unmounting drops the sessions subscription and local row limits. */
  function SessionTree({
 -  list, useSessionStatus, startSession, open, workspaces, ungroupedSessionIds,
 +  list, useSessionStatus, startSession, open, workspaces, ungroupedSessionIds, excludedSessionIds,
    rowState, onLeaveArchivedOnly,
    workspaceReady, animationResetKey, usePanelInfo,
-@@ -338,6 +343,6 @@ function SessionTree({
+@@ -338,6 +347,6 @@ function SessionTree({
        expandedGroups,
        ungroupedOrder: ungroupedSessionIds,
 -    }),
@@ -57,20 +61,20 @@ index 3c900b2..2c7587a 100644
 +    [list, workspaces, rowState, statuses, expandedGroups, ungroupedSessionIds, excludedSessionIds],
    )
    useEffect(() => {
-@@ -628,5 +633,5 @@ function SessionTree({
+@@ -628,5 +637,5 @@ function SessionTree({
  /** The flat "In one list" body: every session is one draggable top-level row. */
  function FlatList({
 -  list, sessionIds, rowState, onLeaveArchivedOnly, useSessionStatus, open, onSessionRenameRequest,
 +  list, sessionIds, rowState, excludedSessionIds, onLeaveArchivedOnly, useSessionStatus, open, onSessionRenameRequest,
    usePanelInfo, setSessionOrder, workspaceReady, animationResetKey,
    revealSessionId, onSessionRevealed, renderSlot, t,
-@@ -644,4 +649,5 @@ function FlatList({
+@@ -644,4 +653,5 @@ function FlatList({
    | 'onSessionRevealed'
    | 'rowState'
 +  | 'excludedSessionIds'
    | 'onLeaveArchivedOnly'
    | 't'
-@@ -653,6 +659,6 @@ function FlatList({
+@@ -653,6 +663,6 @@ function FlatList({
    const statuses = useSessionStatus(s => s)
    const rows = useMemo(
 -    () => deriveFlat(list, sessionIds, rowState, statuses),
@@ -79,20 +83,20 @@ index 3c900b2..2c7587a 100644
 +    [list, sessionIds, rowState, statuses, excludedSessionIds],
    )
    const [drag, setDrag] = useState<DragState | null>(null)
-@@ -748,4 +754,5 @@ function SearchResults({
+@@ -748,4 +758,5 @@ function SearchResults({
    remote,
    resultLimit,
 +  excludedSessionIds,
    usePanelInfo,
    t,
-@@ -760,4 +767,6 @@ function SearchResults({
+@@ -760,4 +771,6 @@ function SearchResults({
    remote: RemoteSearchState
    resultLimit: number
 +  /** Plugin exclusions: chat Sessions and deleted tombstones never surface in search. */
 +  excludedSessionIds: ReadonlySet<SessionId>
  }) {
    const panelActive = usePanelInfo(info => info.activePanelId !== null)
-@@ -767,6 +776,6 @@ function SearchResults({
+@@ -767,6 +780,6 @@ function SearchResults({
      ? remote
      : { query, status: 'loading' as const, items: [], hasMore: false }
 -  const results = useMemo(
@@ -101,7 +105,7 @@ index 3c900b2..2c7587a 100644
 +    const derived = deriveSearchResults(
        list,
        workspaces,
-@@ -777,7 +786,7 @@ function SearchResults({
+@@ -777,7 +790,7 @@ function SearchResults({
        currentRemote,
        resultLimit,
 -    ),
@@ -112,7 +116,7 @@ index 3c900b2..2c7587a 100644
 +  }, [list, workspaces, query, archivedSessionIds, archivedFilter, statuses, currentRemote, resultLimit, excludedSessionIds])
    const pending = currentRemote.status === 'loading'
    const currentId = panelActive
-@@ -856,4 +865,7 @@ export function WorkspaceBrowser({
+@@ -856,4 +869,7 @@ export function WorkspaceBrowser({
    useDirectoryFlow,
    useHostInfo,
 +  useChat,
@@ -120,7 +124,7 @@ index 3c900b2..2c7587a 100644
 +  startChat,
    useShortcuts,
    useWorkspaceShortcuts,
-@@ -914,8 +926,107 @@ export function WorkspaceBrowser({
+@@ -914,8 +930,122 @@ export function WorkspaceBrowser({
      ? mainSessionId
      : undefined
 +  // ---- dsh-chat-manager: chat root, tombstones, and split state ----
@@ -202,24 +206,39 @@ index 3c900b2..2c7587a 100644
 +  }, [normalizedChatQuery, chatSearch])
 +  const splitRef = useRef<HTMLDivElement | null>(null)
 +  const [splitRatio, setSplitRatio] = useState(0.5)
++  // The section is seated in a max-content shell row, so `flex: 1` cannot fill
++  // the scrollport: measure the remainder and write it as an inline height.
++  const [fillRef, fillHeight] = useFillHeight(wide)
 +  // The divider drags the workspace/chat boundary; each side keeps room for its
 +  // header and one row (80px), and the clamp yields under a very short region.
-+  const startSplitDrag = (event: { preventDefault: () => void }): void => {
++  const startSplitDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
++    const element = splitRef.current
++    if (element === null || event.button !== 0) return
 +    event.preventDefault()
-+    const onMove = (moveEvent: MouseEvent): void => {
-+      const element = splitRef.current
-+      if (element === null) return
++    event.currentTarget.setPointerCapture(event.pointerId)
++    // Flex percentages resolve against the padded box's content height, and the
++    // divider's own height is part of the same box: reserve both so each pane
++    // still holds its header plus one row (80px) after flex-shrink.
++    const dividerHeight = event.currentTarget.offsetHeight
++    const style = getComputedStyle(element)
++    const paddingTop = Number.parseFloat(style.paddingTop) || 0
++    const boxHeight = element.clientHeight - paddingTop - (Number.parseFloat(style.paddingBottom) || 0)
++    if (boxHeight < 1) return
++    const minFraction = Math.min((80 + dividerHeight) / boxHeight, 0.45)
++    const move = (moveEvent: PointerEvent): void => {
 +      const rect = element.getBoundingClientRect()
 +      if (rect.height < 1) return
-+      const minFraction = Math.min(80 / rect.height, 0.45)
-+      setSplitRatio(Math.min(1 - minFraction, Math.max(minFraction, (moveEvent.clientY - rect.top) / rect.height)))
++      const ratio = (moveEvent.clientY - rect.top - paddingTop) / boxHeight
++      setSplitRatio(Math.min(1 - minFraction, Math.max(minFraction, ratio)))
 +    }
-+    const onUp = (): void => {
-+      document.removeEventListener('mousemove', onMove)
-+      document.removeEventListener('mouseup', onUp)
++    const finish = (): void => {
++      element.removeEventListener('pointermove', move)
++      element.removeEventListener('pointerup', finish)
++      element.removeEventListener('pointercancel', finish)
 +    }
-+    document.addEventListener('mousemove', onMove)
-+    document.addEventListener('mouseup', onUp)
++    element.addEventListener('pointermove', move)
++    element.addEventListener('pointerup', finish)
++    element.addEventListener('pointercancel', finish)
 +  }
    const ungroupedMemberIds = useMemo(() => {
      const accounted = new Set(workspaces.flatMap(workspace => workspace.sessionIds))
@@ -230,7 +249,7 @@ index 3c900b2..2c7587a 100644
 +  }, [list, workspaces, excludedSessionIds])
    const orderState = useMemo(
      () => ({ pinnedSessionIds, archivedSessionIds }),
-@@ -926,5 +1037,8 @@ export function WorkspaceBrowser({
+@@ -926,5 +1056,8 @@ export function WorkspaceBrowser({
      [orderState, archivedFilter],
    )
 -  const flatMemberIds = useMemo(() => sessionMemberIds(list), [list])
@@ -240,7 +259,7 @@ index 3c900b2..2c7587a 100644
 +  )
    const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {
      const memberIds = workspace.sessionIds
-@@ -940,4 +1054,12 @@ export function WorkspaceBrowser({
+@@ -940,4 +1073,12 @@ export function WorkspaceBrowser({
      }
    }), [currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, workspaces])
 +  // The date-folder Workspaces the chat flow creates are chat accounting, not
@@ -253,7 +272,7 @@ index 3c900b2..2c7587a 100644
 +  )
    const orderedUngroupedSessionIds = useMemo(() => {
      const baseOrder = orderBy === 'updated'
-@@ -958,9 +1080,14 @@ export function WorkspaceBrowser({
+@@ -958,9 +1099,14 @@ export function WorkspaceBrowser({
      )
    }, [currentBlank, flatMemberIds, list.byId, orderBy, orderState, sessionOrderByAccount])
 +  // The accounts whose order is live right now. Same key set as the
@@ -270,7 +289,7 @@ index 3c900b2..2c7587a 100644
 +  ]), [orderedFlatSessionIds, orderedUngroupedSessionIds, orderedWorkspaceAreaWorkspaces])
    useEffect(() => {
      if (workspacePhase !== 'ready') return
-@@ -968,7 +1095,13 @@ export function WorkspaceBrowser({
+@@ -968,7 +1114,13 @@ export function WorkspaceBrowser({
        UNGROUPED_KEY,
        FLAT_SESSION_ORDER_KEY,
 -      ...workspaces.map(workspace => workspace.workspaceId),
@@ -286,7 +305,18 @@ index 3c900b2..2c7587a 100644
 +  }, [actions.retainAccountKeys, workspacePhase, workspaces, chatRoot])
    useEffect(() => {
      if (list.phase !== 'ready' || workspaceReady || orderBy !== 'manual' || currentBlank === undefined) return
-@@ -1339,84 +1472,122 @@ export function WorkspaceBrowser({
+@@ -1206,5 +1358,9 @@ export function WorkspaceBrowser({
+ 
+   return (
+-    <div className={clsx(css.root, !wide && css.rail)}>
++    <div
++      ref={fillRef}
++      className={clsx(css.root, !wide && css.rail)}
++      style={fillHeight === null ? undefined : { height: `${fillHeight}px` }}
++    >
+       <div className={css.sectionHeader}>
+         {wide && (
+@@ -1339,84 +1495,122 @@ export function WorkspaceBrowser({
        </div>}
  
 -      {/* Always-mounted seat keeps the region's flex slot while the list
@@ -384,7 +414,7 @@ index 3c900b2..2c7587a 100644
 +                  )}
 +            </div>
 +          </div>
-+          <div className={css.divider} onMouseDown={startSplitDrag} />
++          <div className={css.divider} onPointerDown={startSplitDrag} />
 +          <div className={css.pane} style={{ flexBasis: `${((1 - splitRatio) * 100).toFixed(2)}%` }}>
 +            <ChatSection
 +              wide={wide}

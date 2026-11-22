@@ -13,14 +13,14 @@
  * feed its own result.
  */
 import { useCallback, useLayoutEffect, useState } from 'react'
-import { planSectionFillHeight } from '../../shared/fill-height.ts'
+import { DEFAULT_SECTION_MIN_HEIGHT, planSectionFillHeight } from '../../shared/fill-height.ts'
 
 /**
  * @param enabled - measure only in the wide layout (the rail keeps the shell's flex sizing).
  * @param minHeight - smallest planned height on a degenerate window, in pixels.
  * @returns `[ref, height]`; `height === null` means "do not plan" (rail layout or no scrollport).
  */
-export function useFillHeight(enabled: boolean, minHeight = 160): readonly [
+export function useFillHeight(enabled: boolean, minHeight = DEFAULT_SECTION_MIN_HEIGHT): readonly [
   (element: HTMLDivElement | null) => void,
   number | null,
 ] {
@@ -54,7 +54,11 @@ export function useFillHeight(enabled: boolean, minHeight = 160): readonly [
     const observer = new ResizeObserver(measure)
     observer.observe(scrollport)
     // The navigation list above the section shares the scrollport's height:
-    // as it grows or shrinks, the section's remainder moves with it.
+    // as it grows or shrinks, the section's remainder moves with it. It is the
+    // section's previous sibling in the shell's four-row grid, and 0.2.2 does
+    // not mark it (only the scrollport has `data-sidebar-scrollport`), so the
+    // walk is deliberate rather than a missing marker. Leave it alone if a
+    // future shell does mark it.
     const navigation = root.parentElement?.previousElementSibling
     if (navigation instanceof Element) observer.observe(navigation)
     window.addEventListener('resize', measure)

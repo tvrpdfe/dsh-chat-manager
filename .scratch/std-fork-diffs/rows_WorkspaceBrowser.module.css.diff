@@ -1,13 +1,32 @@
-diff --git "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.module.css" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.module.css"
-index ce49fcb..3aab970 100644
---- "a/F:\\workdir\\deepseek-harness\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.module.css"
+diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.module.css" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.module.css"
+index ce49fcb..f94c86a 100644
+--- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.module.css"
 +++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.module.css"
-@@ -620,2 +620,80 @@
+@@ -15,4 +15,15 @@
+ }
+ 
++/* The shell seats this section in a max-content grid row, so `flex: none`
++   keeps the measured inline height authoritative: with the base `flex: 1`
++   the flex-basis of 0% would ignore it. The cap is the shell's own viewport
++   (available only in the wide layout, where the scroll region is a size
++   container); without a measurement the section falls back to content
++   height and grows no further than one viewport. */
++.root:not(.rail) {
++  flex: none;
++  max-height: 100cqh;
++}
++
+ .iconButton {
+   flex: none;
+@@ -620,2 +631,111 @@
    }
  }
 +
 +/* ---- dsh-chat-manager additions ---- */
++/* Relative for the bottom fade overlay, which must stay pinned while the chat
++   list scrolls inside it. */
 +.chatSection {
++  position: relative;
 +  flex: 1;
 +  min-height: 0;
 +  display: flex;
@@ -15,9 +34,37 @@ index ce49fcb..3aab970 100644
 +  min-width: 0;
 +}
 +
++/* The chat column's own scroller. It lands on the same right edge as `.list`
++   inside `.listArea`: `.root` already pads by `--dsh-session-list-edge-inset`,
++   so the negative margin cancels that padding and the seat then repeats the
++   `padding-right` formula the workspace rows use (edge inset minus scrollbar
++   minus offset). Both seats are expressed in the fork's own aliases, so neither
++   can drift from the other when a shell value moves. */
 +.chatList {
 +  flex: 1;
 +  min-height: 0;
++  display: block;
++  margin-left: -4px;
++  margin-right: calc(var(--dsh-session-list-scrollbar-offset) - var(--dsh-session-list-edge-inset));
++  padding-left: 4px;
++  padding-right: calc(
++    var(--dsh-session-list-edge-inset)
++    - var(--dsh-session-list-scrollbar-width)
++    - var(--dsh-session-list-scrollbar-offset)
++  );
++  overflow-x: hidden;
++  overflow-y: auto;
++  scrollbar-gutter: stable;
++  /* Clears the compact bottom fade so the last row never sits under it. */
++  padding-bottom: 16px;
++}
++
++/* While the shell viewport can still scroll down, it keeps the wheel and the
++   chat seat does not take user scrolling (same rule as the workspace seat). */
++@container scroll-state(scrollable: bottom) {
++  .chatList {
++    overflow-y: hidden;
++  }
 +}
 +
 +.split {
