@@ -1,15 +1,34 @@
-diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\WorkspacePicker.tsx" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\WorkspacePicker.tsx"
-index a8e40b7..4aa0805 100644
---- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\WorkspacePicker.tsx"
-+++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\WorkspacePicker.tsx"
-@@ -10,5 +10,5 @@
+diff --git a/upstream/WorkspacePicker.tsx b/fork/WorkspacePicker.tsx
+index a8e40b7..81d7818 100644
+--- upstream/WorkspacePicker.tsx
++++ fork/WorkspacePicker.tsx
+@@ -3,5 +3,6 @@
+  * path error dialog) consumed directly by WorkspaceBrowser (same package) and
+  * wrapped by WorkspacePicker for the conversation empty-state slot
+- * registration. Directory picking itself lives in the composed flow package's
++ * registration and by WorkspacePickerFactory for the `workspace.picker`
++ * Factory. Directory picking itself lives in the composed flow package's
+  * slot occupant (see the contract module doc): this core only opens the flow,
+  * adopts the picked path, and owns the error surface. Adding a workspace has
+@@ -9,6 +10,6 @@
+  * occupant's own create-folder affordance already covers creating one.
   */
- import type { ReactNode, RefObject } from 'react'
+-import type { ReactNode, RefObject } from 'react'
 -import { useCallback, useEffect, useState } from 'react'
++import type { ReactElement, ReactNode, RefObject } from 'react'
 +import { useCallback, useEffect, useRef, useState } from 'react'
  import {
    Button, IconFolderCloseRegular, IconPlusOutlineRegular, Menu, Modal, type MenuEntry,
-@@ -74,10 +74,8 @@ export function WorkspacePickFlow({
+@@ -19,5 +20,7 @@ import type {
+ import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
+ import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
+-import type { DirectoryFlowOwnerProps, WorkspacePickerProps } from './contract/slots.ts'
++import type {
++  DirectoryFlowOwnerProps, WorkspacePickerFactoryProps, WorkspacePickerProps,
++} from './contract/slots.ts'
+ import css from './WorkspacePicker.module.css'
+ 
+@@ -74,10 +77,8 @@ export function WorkspacePickFlow({
    selectedId,
  }: WorkspacePickFlowProps) {
 +  // Without an owner-provided anchor, the menu remains hidden.
@@ -22,10 +41,75 @@ index a8e40b7..4aa0805 100644
 -  )
    const [errorOpen, setErrorOpen] = useState(false)
    const [modalError, setModalError] = useState<string | null>(null)
-@@ -198,5 +196,5 @@ export function WorkspacePickFlow({
+@@ -198,5 +199,5 @@ export function WorkspacePickFlow({
          side={side}
          portal
 -        getAnchorRect={getAnchorRect}
 +        anchorRef={anchorRef ?? absentAnchor}
        />
        {open && !addIsTheOnlyEntry && !menuIsEmpty && workspaceSnapshot.phase === 'pending' && <div className={css.menuStatus} role="status">{t('picker.loading')}</div>}
+@@ -223,21 +224,16 @@ export function WorkspacePickFlow({
+ 
+ /**
+- * The conversation empty-state registration: adapts the owner share to the
+- * core flow (all state and semantics live in the flow / the owner).
+- * @param props - empty-state slot props (owner share + injected creation callback).
+- * @returns the flow element.
++ * The flow inputs both picker surfaces forward unchanged; each surface
++ * supplies only the render function of its own directory-flow hole.
+  */
+-export function WorkspacePicker({
+-  open,
+-  anchorRef,
+-  useWorkspaces,
+-  selectedId,
+-  onPick,
+-  onClose,
+-  createWorkspace,
+-  useDirectoryFlow,
+-  renderSlot,
+-  t,
+-}: WorkspacePickerProps) {
++type PickerSurfaceProps = Pick<
++  WorkspacePickFlowProps,
++  't' | 'open' | 'anchorRef' | 'useWorkspaces' | 'createWorkspace' | 'useDirectoryFlow' | 'selectedId' | 'onPick' | 'onClose'
++>
++
++function surfaceFlow(
++  { t, open, anchorRef, useWorkspaces, createWorkspace, useDirectoryFlow, selectedId, onPick, onClose }: PickerSurfaceProps,
++  renderDirectoryFlow: WorkspacePickFlowProps['renderDirectoryFlow'],
++): ReactElement {
+   return (
+     <WorkspacePickFlow
+@@ -248,5 +244,5 @@ export function WorkspacePicker({
+       createWorkspace={createWorkspace}
+       useDirectoryFlow={useDirectoryFlow}
+-      renderDirectoryFlow={owner => renderSlot('conversation.hero.workspace.directoryFlow', owner)}
++      renderDirectoryFlow={renderDirectoryFlow}
+       selectedId={selectedId}
+       onPick={onPick}
+@@ -255,2 +251,24 @@ export function WorkspacePicker({
+   )
+ }
++
++/**
++ * The conversation empty-state registration: adapts the owner share to the
++ * core flow (all state and semantics live in the flow / the owner).
++ * @param props - empty-state slot props (owner share + injected creation callback).
++ * @returns the flow element.
++ */
++export function WorkspacePicker(props: WorkspacePickerProps) {
++  const { renderSlot } = props
++  return surfaceFlow(props, owner => renderSlot('conversation.hero.workspace.directoryFlow', owner))
++}
++
++/**
++ * The `workspace.picker` Factory definition: the same flow for another
++ * plugin's surface, under the Factory's own directory-flow hole.
++ * @param props - caller input, injected creation share, and the locale seat.
++ * @returns the flow element.
++ */
++export function WorkspacePickerFactory(props: WorkspacePickerFactoryProps) {
++  const { renderSlot } = props
++  return surfaceFlow(props, owner => renderSlot('workspace.picker.directoryFlow', owner))
++}

@@ -1,7 +1,7 @@
-diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.module.css" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.module.css"
+diff --git a/upstream/rows/WorkspaceBrowser.module.css b/fork/rows/WorkspaceBrowser.module.css
 index ce49fcb..f94c86a 100644
---- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.module.css"
-+++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.module.css"
+--- upstream/rows/WorkspaceBrowser.module.css
++++ fork/rows/WorkspaceBrowser.module.css
 @@ -15,4 +15,15 @@
  }
  

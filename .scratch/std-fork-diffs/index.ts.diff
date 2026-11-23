@@ -1,8 +1,34 @@
-diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\index.ts" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\index.ts"
-index cdf3214..52dcba6 100644
---- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\index.ts"
-+++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\index.ts"
-@@ -15,4 +15,9 @@
+diff --git a/upstream/index.ts b/fork/index.ts
+index cdf3214..05b0900 100644
+--- upstream/index.ts
++++ fork/index.ts
+@@ -1,18 +1,24 @@
+ /**
+- * Workspace plugin, browser half. Two registrations: WorkspaceBrowser fills
+- * the sidebar shell's `sidebar.workspaces` hole (the whole browsing region),
+- * and WorkspacePicker fills the conversation hero's picker hole
+- * (`conversation.hero.workspace` — both hero forms). Both read real Host
+- * Workspaces through the global useWorkspaces hook, and each declares its
+- * own `single` directory-flow child hole for the composed picker package's
+- * client half. WorkspaceBrowser additionally declares the two Session row
+- * action lists, and this apply registers the shipped actions — pin, rename,
+- * fork, archive — into them the way any client plugin would, each with its
+- * own behavior, plus the rename dialog and the row-action notice into
+- * `shell.overlay` (see the contract module doc). It also declares two
++ * Workspace plugin, browser half. Three picker registrations: WorkspaceBrowser
++ * fills the sidebar shell's `sidebar.workspaces` hole (the whole browsing
++ * region), WorkspacePicker fills the conversation hero's picker hole
++ * (`conversation.hero.workspace` — both hero forms), and the `workspace.picker`
++ * Component Factory renders the same picker for other plugins. Each declares its
++ * own `single` directory-flow child hole, and all three must exist: the composed
++ * picker package installs its occupants in one transaction (see AGENTS.md).
++ * WorkspaceBrowser additionally declares the two Session row action lists, and
++ * this apply registers the shipped actions — pin, rename, fork, archive — into
++ * them the way any client plugin would, each with its own behavior, plus the
++ * rename dialog and the row-action notice into `shell.overlay` (see the contract
++ * module doc). It also declares two
+  * Session-row seats: the leading decoration a row renders only while its own
+  * primary state is idle, and the section the row's hover card renders between
   * its relative time and its trailing status line. Export discipline:
   * packages/client/AGENTS.md.
 + *
@@ -12,14 +38,14 @@ index cdf3214..52dcba6 100644
 + * archived-session settings page fills one `settings.section`.
   */
  import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
-@@ -21,5 +26,5 @@ import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
+@@ -21,5 +27,5 @@ import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
  import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
  import type {
 -  IWorkspaces, SessionActivity, WorkspaceArchiveError, WorkspaceSnapshot,
 +  IWorkspaces, SessionActivity, WorkspaceArchiveError, WorkspaceId, WorkspaceSnapshot,
  } from '@deepseek-ai/dsh-api-workspace-controller/client'
  import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-@@ -34,9 +39,13 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
+@@ -34,9 +40,14 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
  import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
  import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 +// Type-only: pulls the Settings section slot merge (ctx.slots 'settings.section').
@@ -28,21 +54,24 @@ index cdf3214..52dcba6 100644
  import type {} from '@deepseek-ai/dsh-client-ui-session/client'
  import {
 -  type ArchiveSessionInjected, type ForkSessionInjected, menuOpenStateFactory, type PinSessionInjected,
-+  type ArchiveSessionInjected, type DeleteSessionInjected, type ForkSessionInjected, menuOpenStateFactory,
++  type ArchiveSessionInjected, type DeleteSessionInjected, type DirectoryFlowSlotName, type ForkSessionInjected,
++  menuOpenStateFactory,
 +  type PinSessionInjected,
    type SessionArchiveConfirmInjected, type SessionArchiveConfirmRequest,
 +  type SessionDeleteConfirmInjected, type SessionDeleteConfirmRequest,
    type RenameSessionInjected, type RowToast, type RowToastInjected, type RowToastState, type SessionRenameDialogInjected,
    type WorkspaceBrowserInjected, type WorkspacePickerInjected,
-@@ -47,4 +56,5 @@ import { createWorkspaceViewStore } from './stores.ts'
+@@ -47,4 +58,5 @@ import { createWorkspaceViewStore } from './stores.ts'
  import { WorkspaceBrowser } from './rows/WorkspaceBrowser.tsx'
  import { ArchiveSessionMenuItem, ArchiveSessionRowButton, SessionArchiveConfirmDialog } from './session-actions/ArchiveSession.tsx'
 +import { DeleteSessionMenuItem, SessionDeleteConfirmDialog } from './session-actions/DeleteSession.tsx'
  import { derive } from './session-actions/derived.ts'
  import { ForkSessionMenuItem } from './session-actions/ForkSession.tsx'
-@@ -53,4 +63,12 @@ import { RenameSessionMenuItem, SessionRenameDialog } from './session-actions/Re
+@@ -52,5 +64,13 @@ import { PinSessionMenuItem, PinSessionRowButton } from './session-actions/PinSe
+ import { RenameSessionMenuItem, SessionRenameDialog } from './session-actions/RenameSession.tsx'
  import { RowActionToast } from './session-actions/RowActionToast.tsx'
- import { WorkspacePicker } from './WorkspacePicker.tsx'
+-import { WorkspacePicker } from './WorkspacePicker.tsx'
++import { WorkspacePicker, WorkspacePickerFactory } from './WorkspacePicker.tsx'
 +import { ArchivedSessionsPage } from './addon/ArchivedSessionsPage.tsx'
 +import {
 +  chatManagerEn, chatManagerZh, chatRuntimeSource, chatStateSource, performSessionDelete,
@@ -53,14 +82,14 @@ index cdf3214..52dcba6 100644
 +import type { ChatSearchHit } from '../shared/chat.ts'
  import { en, zh, type WorkspaceKey } from './locales.ts'
  
-@@ -74,4 +92,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
+@@ -74,4 +94,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      /** The workspace browsing region and pick/create flow copy. */
      workspace: WorkspaceKey
 +    /** The archived-session settings page copy. */
 +    chatManager: ChatManagerKey
    }
  }
-@@ -86,4 +106,7 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
+@@ -86,4 +108,7 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
  const NS = 'workspace'
  
 +/** Plugin-owned dictionary namespace (archived-session page and its dialogs). */
@@ -68,7 +97,7 @@ index cdf3214..52dcba6 100644
 +
  /**
   * Required services (cordis fiber inject). The target slots are declared by
-@@ -119,6 +142,44 @@ export function apply(ctx: Context): void {
+@@ -119,6 +144,44 @@ export function apply(ctx: Context): void {
      ctx, ctx.remote.directoryPicker, workspaces, sessions, viewInstance.actions, notify,
    )
 -  ctx.slots.provideRoot({ hooks: { workspaces: workspaces.list } })
@@ -114,7 +143,20 @@ index cdf3214..52dcba6 100644
 +  }, 'dsh-chat-manager: chat state recovery')
    const shortcutControls = createWorkspaceShortcutControls()
  
-@@ -229,4 +290,51 @@ export function apply(ctx: Context): void {
+@@ -131,5 +194,5 @@ export function apply(ctx: Context): void {
+   // Stable per-surface occupancy sources (the renderer's hook cache keys by
+   // source identity): true while the surface's directory-flow hole is filled.
+-  const flowSource = (hole: 'sidebar.workspaces.directoryFlow' | 'conversation.hero.workspace.directoryFlow'): HostObservable<boolean> => ({
++  const flowSource = (hole: DirectoryFlowSlotName): HostObservable<boolean> => ({
+     getSnapshot: () => ctx.slots.entries(hole).length > 0,
+     subscribe: listener => ctx.slots.subscribe(hole, listener),
+@@ -141,4 +204,5 @@ export function apply(ctx: Context): void {
+   }
+   const pickerFlowSource = flowSource('conversation.hero.workspace.directoryFlow')
++  const factoryFlowSource = flowSource('workspace.picker.directoryFlow')
+   const openSession: WorkspaceBrowserInjected['open'] = (sessionId) => {
+     uiWorkspace.openSession(sessionId)
+@@ -229,4 +293,51 @@ export function apply(ctx: Context): void {
      showArchived: () => { viewInstance.actions.setArchivedFilter('show') },
    })
 +  // ---- dsh-chat-manager RPC helpers ----
@@ -166,7 +208,7 @@ index cdf3214..52dcba6 100644
 +
    const browserInjected = (): WorkspaceBrowserInjected => ({
      // Explicit group actions keep their target; unscoped New Session inherits
-@@ -250,5 +358,13 @@ export function apply(ctx: Context): void {
+@@ -250,9 +361,37 @@ export function apply(ctx: Context): void {
      setDirectoryBusy: shortcutControls.directoryBusy,
      dismissForkError: shortcutControls.dismissForkError,
 -    hooks: { directoryFlow: browserFlowSource, hostInfo, workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog },
@@ -180,10 +222,15 @@ index cdf3214..52dcba6 100644
 +      chat: chatStateSource,
 +    },
    })
-   const pickerInjected = (): WorkspacePickerInjected => ({
-@@ -256,4 +372,21 @@ export function apply(ctx: Context): void {
-     hooks: { directoryFlow: pickerFlowSource },
-   })
+-  const pickerInjected = (): WorkspacePickerInjected => ({
++  // Two picker surfaces, one owner currency: the hero registration and the
++  // `workspace.picker` Factory differ only in which directory-flow hole they
++  // occupy, so both take their occupancy source from the caller.
++  const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({
+     createWorkspace: input => workspaces.create(input),
+-    hooks: { directoryFlow: pickerFlowSource },
++    hooks: { directoryFlow },
++  })
 +  // Plugin action: the delete confirmation. One request store is shared by the
 +  // row entry that raises it and the overlay dialog that answers it, so the
 +  // dialog outlives the row menu the action sat in.
@@ -200,16 +247,15 @@ index cdf3214..52dcba6 100644
 +    deleteSession: (sessionId, displayTitle) => performSessionDelete(sessionId, { displayTitle }),
 +    stopAndDeleteSession: (sessionId, displayTitle) =>
 +      performSessionDelete(sessionId, { displayTitle, stopActivity: true }),
-+  })
+   })
    // Each registration declares its owned children in the same call; slot
-   // injection follows both the owner and declaration HMR lifetimes.
-@@ -288,4 +421,5 @@ export function apply(ctx: Context): void {
+@@ -288,4 +427,5 @@ export function apply(ctx: Context): void {
      yield ctx.slots.register({ name: 'sidebar.workspaces.session.menu.item', id: 'fork', order: 300, locale: NS, inject: forkInjected }, ForkSessionMenuItem)
      yield ctx.slots.register({ name: 'sidebar.workspaces.session.menu.item', id: 'archive', order: 400, locale: NS, inject: archiveInjected }, ArchiveSessionMenuItem)
 +    yield ctx.slots.register({ name: 'sidebar.workspaces.session.menu.item', id: 'delete', order: 500, locale: NS, inject: deleteInjected }, DeleteSessionMenuItem)
    })
    ctx.slots.inject('sidebar.workspaces.session.row.action', function* () {
-@@ -307,4 +441,7 @@ export function apply(ctx: Context): void {
+@@ -307,4 +447,7 @@ export function apply(ctx: Context): void {
        name: 'shell.overlay', id: 'workspace.row-toast', locale: NS, store: viewStore, inject: rowToastInjected,
      }, RowActionToast)
 +    yield ctx.slots.register({
@@ -217,9 +263,25 @@ index cdf3214..52dcba6 100644
 +    }, SessionDeleteConfirmDialog)
    })
    ctx.slots.inject('conversation.hero.workspace', () => ctx.slots.register(
-@@ -317,4 +454,20 @@ export function apply(ctx: Context): void {
+@@ -312,9 +455,35 @@ export function apply(ctx: Context): void {
+       name: 'conversation.hero.workspace',
+       children: { 'conversation.hero.workspace.directoryFlow': { kind: 'single', scope: 'root' } },
+-      inject: pickerInjected,
++      inject: pickerInjected(pickerFlowSource),
+       locale: NS,
+     },
      WorkspacePicker,
    ))
++  // The reusable picker depends on no other declaration, so the definition and
++  // its directory-flow hole live for this plugin's lifetime (third hole of the
++  // picker package's one transaction — see AGENTS.md).
++  ctx.slots.registerFactory({
++    name: 'workspace.picker',
++    scope: 'root',
++    children: { 'workspace.picker.directoryFlow': { kind: 'single', scope: 'root' } },
++    inject: pickerInjected(factoryFlowSource),
++    locale: NS,
++  }, WorkspacePickerFactory)
 +  // New Session routing: a workspace-focused Session keeps the shipped
 +  // inheritance, while a chat-focused Session or no focus opens a new chat. The
 +  // in-flight gate is shared with the chat pane's add-chat button.
@@ -238,7 +300,7 @@ index cdf3214..52dcba6 100644
 +  }, ArchivedSessionsPage))
  }
  
-@@ -329,2 +482,21 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
+@@ -329,2 +498,21 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
    return rpcError.code === 'workspace/session-active' ? rpcError.details.activity : undefined
  }
 +

@@ -1,15 +1,16 @@
 /**
- * Workspace plugin, browser half. Two registrations: WorkspaceBrowser fills
- * the sidebar shell's `sidebar.workspaces` hole (the whole browsing region),
- * and WorkspacePicker fills the conversation hero's picker hole
- * (`conversation.hero.workspace` — both hero forms). Both read real Host
- * Workspaces through the global useWorkspaces hook, and each declares its
- * own `single` directory-flow child hole for the composed picker package's
- * client half. WorkspaceBrowser additionally declares the two Session row
- * action lists, and this apply registers the shipped actions — pin, rename,
- * fork, archive — into them the way any client plugin would, each with its
- * own behavior, plus the rename dialog and the row-action notice into
- * `shell.overlay` (see the contract module doc). It also declares two
+ * Workspace plugin, browser half. Three picker registrations: WorkspaceBrowser
+ * fills the sidebar shell's `sidebar.workspaces` hole (the whole browsing
+ * region), WorkspacePicker fills the conversation hero's picker hole
+ * (`conversation.hero.workspace` — both hero forms), and the `workspace.picker`
+ * Component Factory renders the same picker for other plugins. Each declares its
+ * own `single` directory-flow child hole, and all three must exist: the composed
+ * picker package installs its occupants in one transaction (see AGENTS.md).
+ * WorkspaceBrowser additionally declares the two Session row action lists, and
+ * this apply registers the shipped actions — pin, rename, fork, archive — into
+ * them the way any client plugin would, each with its own behavior, plus the
+ * rename dialog and the row-action notice into `shell.overlay` (see the contract
+ * module doc). It also declares two
  * Session-row seats: the leading decoration a row renders only while its own
  * primary state is idle, and the section the row's hover card renders between
  * its relative time and its trailing status line. Export discipline:
@@ -43,7 +44,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: pulls the Session root standard-hook merge.
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import {
-  type ArchiveSessionInjected, type DeleteSessionInjected, type ForkSessionInjected, menuOpenStateFactory,
+  type ArchiveSessionInjected, type DeleteSessionInjected, type DirectoryFlowSlotName, type ForkSessionInjected,
+  menuOpenStateFactory,
   type PinSessionInjected,
   type SessionArchiveConfirmInjected, type SessionArchiveConfirmRequest,
   type SessionDeleteConfirmInjected, type SessionDeleteConfirmRequest,
@@ -61,7 +63,7 @@ import { ForkSessionMenuItem } from './session-actions/ForkSession.tsx'
 import { PinSessionMenuItem, PinSessionRowButton } from './session-actions/PinSession.tsx'
 import { RenameSessionMenuItem, SessionRenameDialog } from './session-actions/RenameSession.tsx'
 import { RowActionToast } from './session-actions/RowActionToast.tsx'
-import { WorkspacePicker } from './WorkspacePicker.tsx'
+import { WorkspacePicker, WorkspacePickerFactory } from './WorkspacePicker.tsx'
 import { ArchivedSessionsPage } from './addon/ArchivedSessionsPage.tsx'
 import {
   chatManagerEn, chatManagerZh, chatRuntimeSource, chatStateSource, performSessionDelete,
@@ -191,7 +193,7 @@ export function apply(ctx: Context): void {
 
   // Stable per-surface occupancy sources (the renderer's hook cache keys by
   // source identity): true while the surface's directory-flow hole is filled.
-  const flowSource = (hole: 'sidebar.workspaces.directoryFlow' | 'conversation.hero.workspace.directoryFlow'): HostObservable<boolean> => ({
+  const flowSource = (hole: DirectoryFlowSlotName): HostObservable<boolean> => ({
     getSnapshot: () => ctx.slots.entries(hole).length > 0,
     subscribe: listener => ctx.slots.subscribe(hole, listener),
   })
@@ -201,6 +203,7 @@ export function apply(ctx: Context): void {
     subscribe: listener => ctx.on('connection/reset', listener),
   }
   const pickerFlowSource = flowSource('conversation.hero.workspace.directoryFlow')
+  const factoryFlowSource = flowSource('workspace.picker.directoryFlow')
   const openSession: WorkspaceBrowserInjected['open'] = (sessionId) => {
     uiWorkspace.openSession(sessionId)
   }
@@ -367,9 +370,12 @@ export function apply(ctx: Context): void {
       chat: chatStateSource,
     },
   })
-  const pickerInjected = (): WorkspacePickerInjected => ({
+  // Two picker surfaces, one owner currency: the hero registration and the
+  // `workspace.picker` Factory differ only in which directory-flow hole they
+  // occupy, so both take their occupancy source from the caller.
+  const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({
     createWorkspace: input => workspaces.create(input),
-    hooks: { directoryFlow: pickerFlowSource },
+    hooks: { directoryFlow },
   })
   // Plugin action: the delete confirmation. One request store is shared by the
   // row entry that raises it and the overlay dialog that answers it, so the
@@ -448,11 +454,21 @@ export function apply(ctx: Context): void {
     {
       name: 'conversation.hero.workspace',
       children: { 'conversation.hero.workspace.directoryFlow': { kind: 'single', scope: 'root' } },
-      inject: pickerInjected,
+      inject: pickerInjected(pickerFlowSource),
       locale: NS,
     },
     WorkspacePicker,
   ))
+  // The reusable picker depends on no other declaration, so the definition and
+  // its directory-flow hole live for this plugin's lifetime (third hole of the
+  // picker package's one transaction — see AGENTS.md).
+  ctx.slots.registerFactory({
+    name: 'workspace.picker',
+    scope: 'root',
+    children: { 'workspace.picker.directoryFlow': { kind: 'single', scope: 'root' } },
+    inject: pickerInjected(factoryFlowSource),
+    locale: NS,
+  }, WorkspacePickerFactory)
   // New Session routing: a workspace-focused Session keeps the shipped
   // inheritance, while a chat-focused Session or no focus opens a new chat. The
   // in-flight gate is shared with the chat pane's add-chat button.

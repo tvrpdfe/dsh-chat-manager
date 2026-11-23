@@ -1,7 +1,7 @@
-diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\locales.ts" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\locales.ts"
+diff --git a/upstream/locales.ts b/fork/locales.ts
 index 60e5e30..065efcc 100644
---- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\locales.ts"
-+++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\locales.ts"
+--- upstream/locales.ts
++++ fork/locales.ts
 @@ -61,4 +61,24 @@ export const zh = {
    'menu.fork': '分叉会话',
    'menu.archiveSession': '归档会话',

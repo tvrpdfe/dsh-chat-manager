@@ -1,7 +1,7 @@
-diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.tsx" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.tsx"
+diff --git a/upstream/rows/WorkspaceBrowser.tsx b/fork/rows/WorkspaceBrowser.tsx
 index 3c900b2..eb51add 100644
---- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\rows\\WorkspaceBrowser.tsx"
-+++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\rows\\WorkspaceBrowser.tsx"
+--- upstream/rows/WorkspaceBrowser.tsx
++++ fork/rows/WorkspaceBrowser.tsx
 @@ -15,5 +15,8 @@
   * action callbacks and hosts no action surface.
   */

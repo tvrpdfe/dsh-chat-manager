@@ -1,7 +1,7 @@
-diff --git "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\navigation.ts" "b/F:\\workdir\\dsh-chat-manager\\src\\client\\navigation.ts"
+diff --git a/upstream/navigation.ts b/fork/navigation.ts
 index 61084b7..52074a5 100644
---- "a/C:\\Users\\CHEN\\AppData\\Local\\Temp\\dsh-anchor-5badb15\\packages\\client\\ui-workspace\\src\\client\\navigation.ts"
-+++ "b/F:\\workdir\\dsh-chat-manager\\src\\client\\navigation.ts"
+--- upstream/navigation.ts
++++ fork/navigation.ts
 @@ -17,4 +17,5 @@ import type {
  } from '@deepseek-ai/dsh-api-workspace-controller/client'
  import type { SessionId } from '@deepseek-ai/dsh-session/types'

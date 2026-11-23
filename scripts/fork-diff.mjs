@@ -107,6 +107,28 @@ function digest(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 }
 
+/**
+ * Rewrite the three path-bearing header lines to checkout-independent labels.
+ *
+ * `git diff --no-index` prints the absolute paths it was given, so the raw
+ * record embeds this machine's temp checkout directory: every regeneration
+ * changed all eight non-empty records by that text alone, and the committed
+ * files carried a stale local path. The hunks are the finding; the header only
+ * has to say which side is which.
+ * @param diff - raw `git diff --no-index` output.
+ * @param relative - path of the file inside the fork, relative to its client root.
+ * @returns the same diff with stable `upstream/` and `fork/` labels.
+ */
+function normalizeDiffHeaders(diff, relative) {
+  const slash = relative.split(path.sep).join('/')
+  return diff.split('\n').map((line) => {
+    if (line.startsWith('diff --git ')) return `diff --git a/upstream/${slash} b/fork/${slash}`
+    if (line.startsWith('--- ')) return `--- upstream/${slash}`
+    if (line.startsWith('+++ ')) return `+++ fork/${slash}`
+    return line
+  }).join('\n')
+}
+
 for (const relative of upstreamFiles) {
   const forkPath = path.join(FORK, relative)
   const record = path.join(OUT, `${relative.split(path.sep).join('_')}.diff`)
@@ -135,8 +157,16 @@ for (const relative of upstreamFiles) {
     }
     diff = error.stdout
   }
-  fs.writeFileSync(record, diff)
-  const changedLines = diff.split('\n').filter(line => line.startsWith('+') || line.startsWith('-')).length
+  const normalized = normalizeDiffHeaders(diff, relative)
+  fs.writeFileSync(record, normalized)
+  // Hunk lines only: a content line that itself starts with `--`/`++` renders
+  // with one more leading character, so the header block is cut at the first
+  // `@@` instead of being recognised by prefix.
+  const hunkStart = normalized.indexOf('\n@@')
+  const changedLines = (hunkStart === -1 ? '' : normalized.slice(hunkStart + 1))
+    .split('\n')
+    .filter(line => line.startsWith('+') || line.startsWith('-'))
+    .length
   if (changedLines === 0) {
     // Bytes differ but git rendered no `+`/`-` line, so the difference is not
     // text to git at all. A checkout with `core.autocrlf` gives every file the
