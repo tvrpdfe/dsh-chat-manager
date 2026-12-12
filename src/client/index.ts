@@ -24,7 +24,7 @@
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ISessions, SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
   IWorkspaces, SessionActivity, WorkspaceArchiveError, WorkspaceId, WorkspaceSnapshot,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -36,6 +36,10 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+// Type-only: pulls the conversation service merges (ctx.uiConversation, ctx.conversation).
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+// Type-only: pulls the chat view's slot contract ('conversation.chat.text-interaction').
+import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 // Type-only: pulls the SlotRegistry service merge (ctx.slots).
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -43,6 +47,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: pulls the Session root standard-hook merge.
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+// Type-only: pulls the right Sidebar's service merges (ctx.sidebarRightTabs / ctx.sidebarRight).
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+// Type-only: pulls the resource service merge (ctx.resources).
+import type {} from '@deepseek-ai/dsh-client-resources/client'
 import {
   type ArchiveSessionInjected, type DeleteSessionInjected, type DirectoryFlowSlotName, type ForkSessionInjected,
   menuOpenStateFactory,
@@ -50,6 +58,7 @@ import {
   type SessionArchiveConfirmInjected, type SessionArchiveConfirmRequest,
   type SessionDeleteConfirmInjected, type SessionDeleteConfirmRequest,
   type RenameSessionInjected, type RowToast, type RowToastInjected, type RowToastState, type SessionRenameDialogInjected,
+  type SideChatMenuItemInjected,
   type WorkspaceBrowserInjected, type WorkspacePickerInjected,
 } from './contract/slots.ts'
 import { createWorkspaceShortcutControls, installWorkspaceShortcuts } from './shortcuts.ts'
@@ -60,6 +69,7 @@ import { ArchiveSessionMenuItem, ArchiveSessionRowButton, SessionArchiveConfirmD
 import { DeleteSessionMenuItem, SessionDeleteConfirmDialog } from './session-actions/DeleteSession.tsx'
 import { derive } from './session-actions/derived.ts'
 import { ForkSessionMenuItem } from './session-actions/ForkSession.tsx'
+import { NewSideChatMenuItem } from './session-actions/NewSideChat.tsx'
 import { PinSessionMenuItem, PinSessionRowButton } from './session-actions/PinSession.tsx'
 import { RenameSessionMenuItem, SessionRenameDialog } from './session-actions/RenameSession.tsx'
 import { RowActionToast } from './session-actions/RowActionToast.tsx'
@@ -67,12 +77,31 @@ import { WorkspacePicker, WorkspacePickerFactory } from './WorkspacePicker.tsx'
 import { ArchivedSessionsPage } from './addon/ArchivedSessionsPage.tsx'
 import {
   chatManagerEn, chatManagerZh, chatRuntimeSource, chatStateSource, performSessionDelete,
-  refreshChatState, rpcPost, sessionDeleteBusySource, setForgetSession, setRefreshSessions,
+  refreshChatState, rpcPost, sessionDeleteBusySource, setDeletedSessionsHook, setForgetSession, setRefreshSessions,
 } from './addon/chat-runtime.ts'
 import type { ChatManagerKey } from './addon/chat-runtime.ts'
 import { samePath } from '../shared/paths.ts'
 import type { ChatSearchHit } from '../shared/chat.ts'
+import { sideChatChildIds } from '../shared/side-chat.ts'
 import { en, zh, type WorkspaceKey } from './locales.ts'
+import { SIDE_CHAT_PROTOCOL, parseSideChatAddress } from './side-chat/address.ts'
+import './side-chat/contract.ts'
+import { SIDE_CHAT_TAB_ID, sideChatTabDefinition } from './side-chat/definition.ts'
+import { SideChatConversation } from './side-chat/SideChatConversation.tsx'
+import { SideChatTab } from './side-chat/SideChatTab.tsx'
+import { SideChatTitle } from './side-chat/SideChatTitle.tsx'
+import { SideChatQuoteActions, SIDE_CHAT_QUOTE_INTERACTION } from './side-chat/QuoteAction.tsx'
+import {
+  SideChatDeleteDialog, type SideChatDeleteInjected,
+} from './side-chat/SideChatDeleteDialog.tsx'
+import {
+  cancelSideChatDelete, confirmSideChatDelete, queueSideChatClose,
+  settleSideChatDelete, stopAndDeleteSideChat,
+} from './side-chat/delete.ts'
+import {
+  setSideChatRuntime, openSideChat, sideChatFailureText, sideChatTitleText, closeDeletedSideChatTabs,
+  pruneStaleSideChatTabs, setBuiltinQuoteLabel, setSideChatTranslate, SIDE_CHAT_KIND,
+} from './side-chat/state.ts'
 
 export type { StartSessionOptions, UiWorkspace } from './navigation.ts'
 export type {
@@ -382,7 +411,12 @@ export function apply(ctx: Context): void {
   // dialog outlives the row menu the action sat in.
   const deleteRequest = createSnapshotStore<SessionDeleteConfirmRequest | null>(null)
   const deleteInjected = (): DeleteSessionInjected => ({
-    requestSessionDelete: (sessionId, displayTitle) => { deleteRequest.set({ sessionId, displayTitle }) },
+    requestSessionDelete: (sessionId, displayTitle) => {
+      // The confirmation names what the delete takes with it: a Session with
+      // side chats deletes them too, and saying so afterwards would be too late.
+      const sideChatCount = sideChatChildIds(chatStateSource.getSnapshot().sideChats, sessionId).length
+      deleteRequest.set({ sessionId, displayTitle, ...(sideChatCount > 0 ? { sideChatCount } : {}) })
+    },
   })
   const deleteConfirmInjected = (): SessionDeleteConfirmInjected => ({
     hooks: { deleteRequest, deleteBusyRequest: sessionDeleteBusySource },
@@ -485,6 +519,245 @@ export function apply(ctx: Context): void {
     locale: CHAT_NS,
     inject: () => ({}),
   }, ArchivedSessionsPage))
+
+  // ---- side chats: forked conversations in the official right Sidebar ------
+  // Their services are injected instead of read at apply time: on a cold boot
+  // the right-Sidebar plugin can apply after this one, and a `ctx.get` snapshot
+  // taken here would silently leave every entry unmounted until the next page
+  // reload — the "after a restart all side chats are gone" failure. Waiting in a
+  // child fiber also keeps the session pane independent: a composition without a
+  // right Sidebar simply never mounts the feature.
+  let sideChatsWired = false
+  ctx.inject(['sidebarRightTabs', 'sidebarRight', 'resources'], (sideCtx) => {
+    sideChatsWired = true
+    const sidebarRightTabs = sideCtx.sidebarRightTabs
+    const sidebarRight = sideCtx.sidebarRight
+    const resources = sideCtx.resources
+    // The main view's Session, as the Session Controller records it: exactly one
+    // Session is retained by `mainView`, which is what "on screen" means here.
+    const mainViewSessionId = (): SessionId | undefined =>
+      Object.values(sessions.list.getSnapshot().byId)
+        .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
+    setSideChatRuntime({
+      sessions,
+      sidebarRight,
+      notify,
+      openSession: sessionId => { uiWorkspace.openSession(sessionId) },
+      currentSessionId: mainViewSessionId,
+    })
+    // Notices raised outside a component (a failed reopen, a failed delete)
+    // read the dictionary through this late-bound translator.
+    setSideChatTranslate(sideCtx.locale.bind(NS))
+    // The built-in quote button's own label, so shadowing its cell keeps every
+    // language's wording (and falls back to this plugin's copy when the
+    // provider's dictionary is absent).
+    setBuiltinQuoteLabel(() => {
+      try {
+        const label = sideCtx.locale.bind('messageQuotes')('quote.add')
+        return label === 'quote.add' ? undefined : label
+      } catch {
+        return undefined
+      }
+    })
+    // A cascade delete removed these side chats with their parent: close their
+    // tabs now, while that parent is still the Session on screen.
+    sideCtx.effect(() => {
+      setDeletedSessionsHook((sessionId, deletedSideChatIds) => {
+        closeDeletedSideChatTabs(sessionId, deletedSideChatIds)
+      })
+      return () => { setDeletedSessionsHook(null) }
+    }, 'dsh-chat-manager: side-chat cascade tabs')
+    // A restored layout can name a side chat that was deleted while another
+    // Session was on screen. The registry plus the Session list decide; both
+    // must be ready, so a half-loaded page can never close a real side chat.
+    sideCtx.effect(() => {
+      const prune = () => {
+        const current = sidebarRight.mounted.getSnapshot()
+        if (current !== undefined) pruneStaleSideChatTabs(current)
+      }
+      const disposers = [
+        chatStateSource.subscribe(prune),
+        sidebarRight.mounted.subscribe(prune),
+        sessions.list.subscribe(prune),
+      ]
+      prune()
+      return () => { for (const dispose of disposers) dispose() }
+    }, 'dsh-chat-manager: stale side-chat tabs')
+    const sideChatT = sideCtx.locale.bind(NS)
+    // One resource protocol serves every side chat: the address names the child
+    // Session, and this provider holds that Session retained — which is what
+    // makes its transcript live — until the last tab occurrence releases it.
+    // A Session that does not exist answers a successful frame with no
+    // reference: a tab must be able to say "it is gone", and a throwing provider
+    // would surface as an unhandled rejection inside the resource registry.
+    sideCtx.effect(() => resources.register({
+      protocol: SIDE_CHAT_PROTOCOL,
+      async *open(address: string, { signal }: { readonly signal: AbortSignal }) {
+        const parsed = parseSideChatAddress(address)
+        if (parsed === undefined) {
+          yield { ok: true as const, value: { reference: undefined } }
+          return
+        }
+        if (signal.aborted) return
+        let reference: SessionReference | undefined
+        let lastError: unknown
+        // A restored layout mounts before the Host list arrives, so a tab can
+        // name a Session the controller does not know yet. Wait while the
+        // baseline is still pending; once it is ready, absence is the answer —
+        // the Host does not have that Session, and the tab says so.
+        for (let attempt = 0; ; attempt += 1) {
+          if (signal.aborted) return
+          try {
+            reference = sessions.retain(parsed.childSessionId as SessionId, { source: 'sideChatView', signal })
+            break
+          } catch (err) {
+            lastError = err
+            if (sessions.list.getSnapshot().phase === 'ready' || attempt >= 40) break
+            await new Promise<void>((resolve) => { window.setTimeout(resolve, 250) })
+          }
+        }
+        if (reference === undefined) {
+          console.warn(`dsh-chat-manager: side chat ${parsed.childSessionId} could not be opened:`, lastError)
+          yield { ok: true as const, value: { reference: undefined } }
+          return
+        }
+        try {
+          yield { ok: true as const, value: { reference } }
+          await untilAborted(signal)
+        } finally {
+          reference.release()
+        }
+      },
+    }), 'dsh-chat-manager: side-chat resource')
+    // The tab type: claims the address namespace and contributes the guide card
+    // that opens a new side chat from 开始.
+    sideCtx.effect(() => sidebarRightTabs.register(sideChatTabDefinition({
+      title: () => sideChatT('sideChat.title'),
+      description: () => sideChatT('sideChat.guide.description'),
+    }, address => sideChatTitleText(address, sideChatT))), 'dsh-chat-manager: side-chat tab type')
+    // The body and its child conversation seat, keyed by the definition id —
+    // the keyed dispatcher finds the body by the type in force for the kind.
+    sideCtx.slots.inject('sidebar.right.pane.tab', () => sideCtx.slots.register({
+      name: 'sidebar.right.pane.tab',
+      key: SIDE_CHAT_TAB_ID,
+      locale: NS,
+      children: { 'chatManager.sideChat.conversation': { kind: 'single', scope: 'session' } },
+    }, SideChatTab))
+    sideCtx.slots.inject('chatManager.sideChat.conversation', () => sideCtx.slots.register({
+      name: 'chatManager.sideChat.conversation',
+    }, SideChatConversation))
+    // Without this registration the chip keeps the title captured at open time,
+    // which is the generic name for a tab restored before the registry snapshot.
+    sideCtx.slots.inject('sidebar.right.pane.tab.title', () => sideCtx.slots.register({
+      name: 'sidebar.right.pane.tab.title', key: SIDE_CHAT_TAB_ID, locale: NS,
+    }, SideChatTitle))
+    // The second entry: both session-pane areas' row menus, between 分叉会话 and
+    // 归档. It is registered here (not beside the other row actions) because it
+    // only works with a right Sidebar, and an entry that cannot work must not
+    // appear.
+    const sideChatInjected = (): SideChatMenuItemInjected => ({
+      newSideChat: (sessionId) => {
+        void openSideChat(sessionId).catch((reason: unknown) => {
+          notify({ kind: 'sideChatFailed', message: sideChatFailureText(reason, sideChatT) })
+        })
+      },
+    })
+    sideCtx.slots.inject('sidebar.workspaces.session.menu.item', function* () {
+      yield sideCtx.slots.register({
+        name: 'sidebar.workspaces.session.menu.item',
+        id: 'side-chat',
+        order: 350,
+        locale: NS,
+        inject: sideChatInjected,
+      }, NewSideChatMenuItem)
+    })
+    // ---- the selection popover ------------------------------------------
+    // The built-in quote action opens the platform's selection surface on any
+    // text selection, and that surface renders exactly one component: the entry
+    // keyed by the interaction id that opened it. So the extra action cannot be
+    // appended beside it — this plugin registers a component under the SAME key
+    // and a LOWER priority (lowest priority renders), which shadows the cell and
+    // renders both actions itself. See QuoteAction.tsx.
+    sideCtx.slots.inject('conversation.chat.text-interaction', function* () {
+      yield sideCtx.slots.register({
+        name: 'conversation.chat.text-interaction', key: 'quote', priority: -1, locale: NS,
+      }, SideChatQuoteActions)
+      // The fallback for a composition where the built-in provider is disabled:
+      // its interaction id never opens the surface then, so this plugin offers
+      // its own id — and the key under that id — with the same component.
+      yield sideCtx.slots.register({
+        name: 'conversation.chat.text-interaction', key: SIDE_CHAT_QUOTE_INTERACTION, locale: NS,
+      }, SideChatQuoteActions)
+    })
+    // The interaction id is registered when the conversation service appears,
+    // not injected up front: `ui-conversation` waits for the `uiWorkspace` this
+    // plugin provides, so requiring it here would deadlock the two. `ctx.inject`
+    // runs the registration inside a fiber that owns it, exactly once the
+    // service is there.
+    sideCtx.inject(['uiConversation'], (conversationCtx) => {
+      conversationCtx.effect(() => conversationCtx.uiConversation.interactions.register({
+        id: SIDE_CHAT_QUOTE_INTERACTION,
+        onInteraction(request) {
+          // The built-in action's admission, mirrored: a selection gesture, text
+          // present, and a Session whose composer can accept a quote.
+          if (request.trigger !== 'selection' || request.readText() === null) return
+          const binding = sessions.binding(request.sessionId)
+          if (binding === undefined) return
+          const session = binding.session.getSnapshot()
+          if (session.removed || (session.subagent !== null && session.subagent.address.mode !== 'continuable')) return
+          request.open()
+        },
+      }), 'dsh-chat-manager: side-chat quote interaction')
+    })
+    // ---- closing a side-chat tab ----------------------------------------
+    // The hook is synchronous and runs before the tab is removed; it may not
+    // throw (that keeps the tab open and logs `Sidebar tab close failed`) and
+    // may not await. So it only parks the tab for the confirmation dialog that
+    // answers right after the close. Collapsing the Sidebar fires no close hook
+    // at all, which is what makes "收起不删除" true.
+    sideCtx.effect(() => sidebarRight.registerCloseHandler(SIDE_CHAT_KIND, (sessionId, tab) => {
+      try {
+        queueSideChatClose(sessionId, tab.contentId)
+      } catch (err) {
+        console.warn('dsh-chat-manager: a closed side-chat tab could not be handled:', err)
+      }
+    }), 'dsh-chat-manager: side-chat close handler')
+    const sideChatDeleteInjected = (): SideChatDeleteInjected => ({
+      settleSideChatDelete,
+      cancelSideChatDelete,
+      confirmSideChatDelete,
+      stopAndDeleteSideChat,
+    })
+    sideCtx.slots.inject('shell.overlay', () => sideCtx.slots.register({
+      name: 'shell.overlay', id: 'workspace.side-chat-delete', locale: NS, inject: sideChatDeleteInjected,
+    }, SideChatDeleteDialog))
+  })
+  // The entries above mount only once the right-Sidebar services arrive. If the
+  // composition never provides them (a build without that Sidebar), say so once
+  // instead of leaving the user wondering where the entries went. The check is
+  // late and re-reads the services: a slow cold boot must not be reported as a
+  // missing Sidebar.
+  ctx.effect(() => {
+    const timer = window.setTimeout(() => {
+      if (sideChatsWired) return
+      if (ctx.get('sidebarRightTabs') !== undefined || ctx.get('sidebarRight') !== undefined
+        || ctx.get('resources') !== undefined) return
+      console.warn('dsh-chat-manager: this composition has no right Sidebar; side chats are off')
+    }, 30000)
+    return () => { window.clearTimeout(timer) }
+  }, 'dsh-chat-manager: side-chat services warning')
+}
+
+/**
+ * Resolve once the signal aborts; an already-aborted signal resolves at once.
+ * @param signal - the lifetime to wait on.
+ * @returns a promise that never rejects.
+ */
+function untilAborted(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    signal.addEventListener('abort', () => { resolve() }, { once: true })
+  })
 }
 
 /**

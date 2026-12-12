@@ -21,6 +21,7 @@ import {
   performSessionDelete, refreshChatState, rpcPost,
 } from './chat-runtime.ts'
 import type { ArchivedChatRow } from '../../shared/chat.ts'
+import { sideChatChildIds } from '../../shared/side-chat.ts'
 
 /** Registration-side face: the page owns no injected members (host data arrives per fetch). */
 export type ArchivedSessionsPageInjected = Record<never, never>
@@ -50,7 +51,22 @@ export function ArchivedSessionsPage({ t }: ArchivedSessionsPageProps) {
   const [deleteTarget, setDeleteTarget] = useState<ArchivedChatRow | null>(null)
   const hiddenRow = (sessionId: string): boolean =>
     deletedIds.has(sessionId as SessionId) || maskedIds.has(sessionId)
-  const visibleRows = rows.filter(row => !hiddenRow(row.sessionId))
+  // Defensive: an archived side chat is not a thing the product offers (archiving
+  // a side chat has no entry point), but a row here would be a session with no
+  // session-pane presence at all, so the registry still filters it.
+  const sideChatIds = new Set(Object.keys(chat.sideChats))
+  const visibleRows = rows.filter(row => !hiddenRow(row.sessionId) && !sideChatIds.has(row.sessionId))
+  /**
+   * The cascade sentence for the delete confirmation: this page deletes through
+   * the same route as the session row, so a parent with side chats takes them
+   * along here too — and the count is the only advance warning the person gets.
+   * @param sessionId - the archived row's Session.
+   * @returns the sentence with a leading space, or nothing.
+   */
+  const cascadeNote = (sessionId: string): string => {
+    const count = sideChatChildIds(chat.sideChats, sessionId).length
+    return count === 0 ? '' : ` ${t('sideChat.cascadeNote', { n: count })}`
+  }
 
   const load = useCallback(() => {
     setError(null)
@@ -113,9 +129,9 @@ export function ArchivedSessionsPage({ t }: ArchivedSessionsPageProps) {
         <ConfirmDeleteDialog
           key={deleteTarget.sessionId}
           title={t('archived.delete')}
-          description={t('archived.delete.desc', {
+          description={`${t('archived.delete.desc', {
             name: deleteTarget.title.trim().length > 0 ? deleteTarget.title : t('archived.untitled'),
-          })}
+          })}${cascadeNote(deleteTarget.sessionId)}`}
           confirmLabel={t('archived.delete')}
           pendingLabel={t('archived.deleting')}
           cancelLabel={t('cancel')}

@@ -1,0 +1,92 @@
+/**
+ * Side-chat tab chrome: the banner, the conversation host, and the two state
+ * pages (creating / failed / gone). The conversation itself is the platform's
+ * own content component, so nothing here styles messages or the composer.
+ */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.banner {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-interactive-bg-subtle);
+  border-bottom: 1px solid var(--dsw-alias-border-l4);
+}
+
+.conversation {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.state {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 0;
+  padding: 24px;
+}
+
+.stateTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.stateText {
+  max-width: 46ch;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.stateAction {
+  margin-top: 4px;
+}
+
+/*
+ * The selection popover's two actions. The platform renders one component in
+ * that surface, so this component IS the popover when it is live: it lays the
+ * built-in style out twice, in the shape the shipped quote button uses
+ * (`message-quotes`' own rule, reproduced because its CSS module is private).
+ */
+.quoteActions {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.quoteAction {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-button-floating-fill);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+  box-shadow: var(--dsw-elevation-panel);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+  cursor: pointer;
+}
+
+.quoteAction:focus-visible {
+  background: var(--dsw-alias-button-floating-hover);
+}
+
+@media (hover: hover) {
+  .quoteAction:hover {
+    background: var(--dsw-alias-button-floating-hover);
+  }
+}

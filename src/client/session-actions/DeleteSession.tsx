@@ -79,11 +79,16 @@ export function SessionDeleteConfirmDialog({
   }
   if (request === null) return null
   const displayTitle = request.displayTitle.trim() === '' ? t('session.untitled') : request.displayTitle
+  // A Session with side chats takes them with it (the Host cascades), and the
+  // dialog is the only place the person learns that before confirming.
+  const cascadeNote = request.sideChatCount === undefined
+    ? ''
+    : ` ${t('sideChat.cascadeNote', { n: request.sideChatCount })}`
   return (
     <ConfirmDeleteDialog
       key={request.sessionId}
       title={t('delete.session')}
-      description={t('delete.session.desc', { name: displayTitle })}
+      description={`${t('delete.session.desc', { name: displayTitle })}${cascadeNote}`}
       confirmLabel={t('delete.session')}
       pendingLabel={t('delete.session.pending')}
       cancelLabel={t('cancel')}

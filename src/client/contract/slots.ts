@@ -333,6 +333,13 @@ export type RowToast =
   | { kind: 'archivedNotOpenable' }
   | { kind: 'defaultWorkspaceFailed' }
   /**
+   * A side chat that could not be created. `message` is already localized: the
+   * reason is either the one the fork refused with (a Session with no completed
+   * turn) or the Host's registration failure, and both are rendered by the
+   * surface that raised the request, which holds the dictionary.
+   */
+  | { kind: 'sideChatFailed'; message: string }
+  /**
    * An explicit New Session request that failed. `message` is untranslated:
    * a Host refusal as `code: message` — the stable code stays in the copy so
    * a report can be searched by it — and any other failure's own message.
@@ -422,6 +429,16 @@ export interface ForkSessionInjected {
   forkSession: (sessionId: SessionId) => void
 }
 
+/** Side-chat action share: create one side chat of a Session and open its tab. */
+export interface SideChatMenuItemInjected {
+  /**
+   * Create a side chat for one Session and open it in that Session's right
+   * Sidebar. The Session comes on screen first when it is not there yet.
+   * @param sessionId - the Session the side chat belongs to.
+   */
+  newSideChat: (sessionId: SessionId) => void
+}
+
 /** Rename action share: the row only raises the request; the dialog entry answers it. */
 export interface RenameSessionInjected {
   /** Ask for the rename dialog, seeded with the row's current title. */
@@ -471,6 +488,11 @@ export interface SessionDeleteConfirmRequest {
   sessionId: SessionId
   /** The row's display title, named in the dialog. */
   displayTitle: string
+  /**
+   * How many side chats the Host will delete with this Session. Absent for a
+   * Session without any, so an ordinary delete reads exactly as it always did.
+   */
+  sideChatCount?: number
 }
 
 /**

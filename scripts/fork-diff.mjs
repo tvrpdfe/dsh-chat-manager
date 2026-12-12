@@ -3,7 +3,8 @@
  * Record how far `src/client/` has drifted from the ui-workspace client
  * sources it forks. Every file that exists upstream is compared byte for byte,
  * and the diff plus the upstream revision lands in `.scratch/std-fork-diffs/`,
- * so AGENTS.md's fork table can be re-verified instead of trusted. Files that
+ * so the fork table in docs/agents/client-fork.md can be re-verified instead of
+ * trusted. Files that
  * only exist in the fork (the plugin's `addon/`) are listed, not diffed.
  *
  * Usage: node scripts/fork-diff.mjs [upstream-client-dir] [--allow-moved-anchor] [--allow-missing-seed-file]
@@ -16,13 +17,15 @@ import { fileURLToPath } from 'node:url'
 import { PLATFORM_SEEDS } from './platform-seeds.mjs'
 
 /**
- * The upstream commit this fork is anchored to — the revision AGENTS.md's fork
- * table describes. The local checkout may have moved past it, which the run
+ * The upstream commit this fork is anchored to — the revision the fork table in
+ * docs/agents/client-fork.md describes. The local checkout may have moved past
+ * it, which the run
  * reports instead of printing a revision nobody compares: a moved anchor means
  * the table has to be re-derived, so it exits non-zero unless
  * `--allow-moved-anchor` says the new revision is being adopted deliberately.
  *
- * The counts themselves live in AGENTS.md and in the `_summary.txt` this run
+ * The counts themselves live in docs/agents/client-fork.md and in the
+ * `_summary.txt` this run
  * writes, never here: a number duplicated in a comment goes stale the moment
  * the fork changes, and this file cannot notice that.
  */
@@ -172,7 +175,7 @@ for (const relative of upstreamFiles) {
     // text to git at all. A checkout with `core.autocrlf` gives every file the
     // other line ending while the content is unchanged, and recording that as a
     // divergence reports total drift for a fork nobody touched. Fail instead:
-    // the record would be unreadable, and the counts in AGENTS.md would be wrong.
+    // the record would be unreadable, and the counts in docs/agents/client-fork.md would be wrong.
     failures.push(`${relative}: bytes differ but the diff has no changed lines (line endings?)`)
     continue
   }
@@ -191,7 +194,7 @@ const seedsLine = seedCheck.seeds === undefined
 const summary = [
   `anchor      ${ANCHOR_SHA}`,
   `upstream    ${revision.sha ?? '(unknown)'} ${revision.subject}`,
-  `anchor match ${anchorMatches ? 'yes' : 'NO — re-derive AGENTS.md\'s fork table'}`,
+  `anchor match ${anchorMatches ? 'yes' : 'NO — re-derive the fork table in docs/agents/client-fork.md'}`,
   `files       ${identical.length} identical, ${divergent.length} divergent, ${missing.length} removed, ${forkOnly.length} fork-only`,
   seedsLine,
   '',
@@ -227,7 +230,7 @@ if (seedsExtraHere.length > 0) {
 if (revision.sha !== null && !anchorMatches && !allowMovedAnchor) {
   process.stderr.write(
     `fork-diff: upstream is at ${revision.sha.slice(0, 7)}, not the anchored ${ANCHOR_SHA}:`
-    + ' the sync table in AGENTS.md describes the anchored revision, so re-derive it and'
+    + ' the sync table in docs/agents/client-fork.md describes the anchored revision, so re-derive it and'
     + ' pass --allow-moved-anchor once the new anchor is recorded\n',
   )
   failures.push('upstream revision moved past the anchor')

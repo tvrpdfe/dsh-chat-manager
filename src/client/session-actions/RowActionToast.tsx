@@ -44,11 +44,13 @@ export function RowActionToast({ useToast, useStore, dismissToast, undoArchive, 
       />
     )
   }
-  if (toast.kind === 'createFailed') {
+  if (toast.kind === 'createFailed' || toast.kind === 'sideChatFailed') {
     return (
       <Toast
         key={`toast-${String(toast.seq)}`}
-        text={t('toast.createFailed', { message: toast.message })}
+        text={toast.kind === 'createFailed'
+          ? t('toast.createFailed', { message: toast.message })
+          : toast.message}
         icon={<IconWarningOutlineRegular />}
         holdMs={LONG_TOAST_HOLD_MS}
         onDone={dismissToast}
@@ -67,7 +69,7 @@ export function RowActionToast({ useToast, useStore, dismissToast, undoArchive, 
 
 /** The copy of one plain warning, keyed by the notice kind the union closes over. */
 function plainNoticeText(
-  toast: Exclude<RowToastState, { kind: 'archived' | 'stoppedAndArchived' | 'createFailed' }>,
+  toast: Exclude<RowToastState, { kind: 'archived' | 'stoppedAndArchived' | 'createFailed' | 'sideChatFailed' }>,
   t: RowToastProps['t'],
 ): string {
   switch (toast.kind) {

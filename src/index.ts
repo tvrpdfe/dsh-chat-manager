@@ -24,6 +24,11 @@ import { ensureWindowsFolderAccess } from './win-folder-access.ts'
 import type { ArchivedChatRow, ChatFolderEntry, ChatSearchHit } from './shared/chat.ts'
 import { chatFolderSectionText, chatFolderStateFor, chatPromptTrigger, SUBAGENT_ORIGIN } from './shared/prompt-section.ts'
 import type { ChatFolderSectionContext, ChatSessionHeader, DeliveredMessage } from './shared/prompt-section.ts'
+import {
+  isSideChat, planSideChatRegistration, readSideChatFileState, sideChatChildIds, sideChatFolderOf,
+  sideChatParentOf, SIDE_CHAT_REGISTRY_VERSION,
+} from './shared/side-chat.ts'
+import type { SideChatFileState, SideChatRegisterRefusal, SideChatRegistry } from './shared/side-chat.ts'
 
 const name = 'dsh-chat-manager'
 
@@ -38,9 +43,45 @@ export const POSIX_LIVE_DELETE_REFUSAL = 'the Host still holds this session live
   + ' (session.lock) lives in the session directory, so removing it would forfeit cross-process write'
   + ' exclusion: restart the Host and retry.'
 
+/** Suffix naming a live Session whose log the Host can no longer name. */
+const LIVE_DELETE_WARNING = ' the Host still holds it live, so a later flush could write it back:'
+  + ' restart the Host and retry.'
+
 /** One-line message for an unknown failure (Error instance or anything else). */
 function errorMessage(err: unknown): string {
   return err instanceof Error && err.message ? err.message : String(err)
+}
+
+/**
+ * A registration the side-chat rules refused, carrying the reason the route
+ * answers with. It exists so a refusal discovered inside the registry's
+ * read-modify-write (the fresh read is the authoritative one) reaches the route
+ * as a 400 instead of the generic 500 a plain throw would become.
+ */
+class SideChatRefusal extends Error {
+  override readonly name = 'SideChatRefusal'
+
+  /** @param reason - the rule that refused it. @param message - one line naming the ids. */
+  constructor(readonly reason: SideChatRegisterRefusal, message: string) {
+    super(message)
+  }
+}
+
+/**
+ * The words a refused registration is answered in.
+ * @param reason - the rule that refused it.
+ * @param childId - the forked Session named in the request.
+ * @param parentId - the Session it was forked from.
+ * @returns one line a person can act on.
+ */
+function sideChatRefusalText(reason: SideChatRegisterRefusal, childId: string, parentId: string): string {
+  switch (reason) {
+    case 'missing-parent': return `the parent session ${parentId} does not exist`
+    case 'missing-child': return `the side-chat session ${childId} does not exist`
+    case 'parent-is-side-chat': return `${parentId} is itself a side chat: side chats do not nest`
+    case 'child-registered-elsewhere': return `${childId} is already a side chat of another session`
+    case 'child-is-parent': return `${childId} cannot be a side chat of itself`
+  }
 }
 
 const inject = [
@@ -228,6 +269,13 @@ function apply(ctx: HostCtx): void {
 
   /** Session ids whose slug generation is in flight (first-message dedup). */
   const pendingSlugFor = new Set<string>()
+
+  /**
+   * The side-chat registry cache: the file stamp it was read at and the entries.
+   * Refreshed whenever the stamp moves, so an entry another Host wrote (Web and
+   * desktop are separate processes over one home) is seen without a restart.
+   */
+  const sideChatState: { stamp: string; entries: SideChatRegistry } = { stamp: '', entries: {} }
 
   /**
    * The chat root named by {@link CHAT_ROOT_OVERRIDE_ENV}, or null when the
@@ -582,6 +630,168 @@ function apply(ctx: HostCtx): void {
     return dateFolders
   }
 
+  // ---- side-chat registry: one plugin-owned file under the DSH home ----
+  // The registry is what makes a plain forked Session a side chat: DSH stamps no
+  // lineage on a fork, so this file is the only place that remembers "this child
+  // belongs to that parent, as number N". The browser half hides every id in it,
+  // and the prompt section points those ids at the parent chat's folder.
+  const SIDE_CHAT_DIR_NAME = 'dsh-chat-manager'
+  const SIDE_CHAT_FILE_NAME = 'side-chats.json'
+
+  /**
+   * The registry file: `<DSH_HOME>/dsh-chat-manager/side-chats.json`.
+   *
+   * `DSH_HOME` follows the platform's own precedence (`$DSH_HOME`, else
+   * `~/.dsh`); a home configured in the profile rather than the environment is
+   * invisible from here, which is the one case where this file could land beside
+   * a different home than the session storage. Nothing in it is a path, though —
+   * it is keyed by Session id — so a profile-local mismatch costs an empty
+   * registry, not a wrong answer about somebody else's Session.
+   * @returns the absolute registry path.
+   */
+  function sideChatFile(): string {
+    const raw = process.env.DSH_HOME
+    const home = raw !== undefined && raw.trim() !== '' ? path.resolve(raw.trim()) : path.join(os.homedir(), '.dsh')
+    return path.join(home, SIDE_CHAT_DIR_NAME, SIDE_CHAT_FILE_NAME)
+  }
+
+  /** How a side-chat registry read ended; the same four endings the chat registry has. */
+  type SideChatRead =
+    | { status: 'ok'; state: SideChatFileState }
+    | { status: 'absent' }
+    | { status: 'unreadable'; detail: string }
+    | { status: 'corrupt' }
+
+  /**
+   * Read the registry file, keeping the failure kinds apart.
+   * @returns how the read ended, with the entries when it parsed.
+   */
+  function readSideChatFile(): SideChatRead {
+    const file = sideChatFile()
+    let raw: string
+    try {
+      raw = fs.readFileSync(file, 'utf8')
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOENT') return { status: 'absent' }
+      return { status: 'unreadable', detail: errorMessage(err) }
+    }
+    try {
+      return { status: 'ok', state: readSideChatFileState(JSON.parse(raw)) }
+    } catch {
+      return { status: 'corrupt' }
+    }
+  }
+
+  /**
+   * The registry, refreshed when the file moved since the last look.
+   *
+   * A stamp check on every caller is what keeps the Web and desktop Hosts in
+   * step: each writes only entries it is asked to write, and the other sees them
+   * on its next read instead of hiding nothing until a restart. A file that
+   * cannot be read or parsed reads as empty here — the honest consequence is
+   * that its side chats surface as ordinary sessions, which is what they are to
+   * the platform.
+   * @returns the entries currently on disk (or the last good read).
+   */
+  function sideChatFileState(): SideChatFileState {
+    const file = sideChatFile()
+    const stamp = registryStamp(file)
+    if (stamp !== sideChatState.stamp) {
+      const read = readSideChatFile()
+      if (read.status === 'unreadable' || read.status === 'corrupt') {
+        // Honest degradation, and loud: without the registry nobody knows which
+        // Sessions are side chats, so they show up as ordinary sessions again.
+        // The stamp guard keeps this to one warning per change of the file.
+        console.warn(`[dsh-chat-manager] the side-chat registry is ${read.status}; its side chats are hidden no longer: ${file}`)
+      }
+      sideChatState.entries = read.status === 'ok' ? read.state.sideChats : {}
+      sideChatState.stamp = stamp
+    }
+    return { sideChats: sideChatState.entries }
+  }
+
+  /** The live entries alone. */
+  function sideChats(): SideChatRegistry {
+    return sideChatFileState().sideChats
+  }
+
+  /**
+   * Replace the registry file atomically, then publish the new state.
+   *
+   * Unlike the chat-folder registry this write FAILS LOUDLY: the browser half
+   * only learns that a fork became a side chat from this call's answer, so a
+   * write that silently did nothing would leave a session that the user was told
+   * is hidden out in the list. The route turns the throw into a 500 and the
+   * client deletes the fresh fork.
+   * @param state - the complete entry set to publish.
+   */
+  function writeSideChatFile(state: SideChatFileState): void {
+    const file = sideChatFile()
+    const temp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(temp, JSON.stringify({
+        version: SIDE_CHAT_REGISTRY_VERSION,
+        sideChats: state.sideChats,
+      }, null, 2), 'utf8')
+      fs.renameSync(temp, file)
+    } catch (err) {
+      try { fs.rmSync(temp, { force: true }) } catch { /* the temp file is inert anyway */ }
+      throw new Error(`the side-chat registry could not be written: ${errorMessage(err)}`)
+    }
+    sideChatState.entries = state.sideChats
+    sideChatState.stamp = registryStamp(file)
+  }
+
+  /** The mutable shape one registry edit works on. */
+  interface SideChatEditState { sideChats: SideChatRegistry }
+
+  /**
+   * Apply one change to the side-chat registry, as a read-modify-write.
+   *
+   * The file is shared by every Host running this plugin, so only the entries
+   * the caller names may be touched, the replace is atomic, and the stamp is
+   * re-checked before it: a read that raced another Host's write is redone on the
+   * newer content instead of dropping that Host's entry. A read that FAILS is not
+   * merged into (its content is unknown) and a parse failure is quarantined as
+   * `.corrupt-<ts>` first, exactly like the chat-folder registry; an edit that
+   * changes nothing writes nothing, so deleting a ghost id never creates a file.
+   * @param edit - the one change to apply to the state read from disk.
+   * @throws when the file cannot be read, quarantined, or settled in three tries.
+   */
+  function editSideChatRegistry(edit: (state: SideChatEditState) => void): void {
+    const file = sideChatFile()
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const stamp = registryStamp(file)
+      const read = readSideChatFile()
+      let settledByUs = false
+      if (read.status === 'unreadable') {
+        throw new Error(`the side-chat registry could not be read (${read.detail})`)
+      }
+      let state: SideChatEditState = { sideChats: {} }
+      if (read.status === 'ok') {
+        state = { sideChats: { ...read.state.sideChats } }
+      } else if (read.status === 'corrupt') {
+        const quarantine = `${file}.corrupt-${Date.now()}`
+        try {
+          fs.renameSync(file, quarantine)
+          console.warn(`[dsh-chat-manager] side-chat registry was unreadable; kept it as ${quarantine} and rebuilding`)
+          settledByUs = true
+        } catch (err) {
+          throw new Error(`the side-chat registry is unreadable and could not be set aside: ${errorMessage(err)}`)
+        }
+      }
+      const before = JSON.stringify(state)
+      edit(state)
+      if (JSON.stringify(state) === before) return
+      if (!settledByUs && registryStamp(file) !== stamp) continue
+      writeSideChatFile(state)
+      return
+    }
+    throw new Error('the side-chat registry kept changing while writing; retry the request')
+  }
+
   // ---- slug generation (LLM first, local fallback) ----
   // Both paths run through the shared `cleanSlug`, which guarantees the
   // spec's 2–4 lowercase hyphenated word range (short sources pad with the
@@ -691,6 +901,13 @@ function apply(ctx: HostCtx): void {
    * @param text - the prompt text the folder is named from.
    */
   function startChatFolderSlug(sessionId: string, dateFolder: string, text: string): void {
+    // A side chat is a fork of a chat: it inherits the parent's cwd (the dated
+    // folder) and receives its prompts as `source.kind === 'user'`, so it passes
+    // every "is this a chat" test there is. It must not mint a folder of its own
+    // — the folder is the chat's container, and a temporary conversation is not
+    // a chat — so its files belong in the parent's folder (see the section's
+    // one-hop lookup below).
+    if (isSideChat(sideChats(), sessionId)) return
     if (chatState.folders.has(sessionId) || pendingSlugFor.has(sessionId)) return
     pendingSlugFor.add(sessionId)
     generateSlug(text)
@@ -755,7 +972,14 @@ function apply(ctx: HostCtx): void {
     order: 150,
     text: (context: ChatFolderSectionContext) => chatFolderSectionText(context, (session) => chatFolderStateFor(
       session,
-      (id) => chatState.folders.get(id)?.folder,
+      // One hop through the side-chat registry: a registered child names its
+      // parent chat's folder, because that is where its files belong. A Session
+      // with its own folder keeps it, so nothing else changes.
+      (id) => sideChatFolderOf(
+        id,
+        (childId) => sideChatParentOf(sideChats(), childId),
+        (sessionId) => chatState.folders.get(sessionId)?.folder,
+      ),
       (id) => pendingSlugFor.has(id),
     )),
   }), 'dsh-chat-manager: system prompt section')
@@ -940,6 +1164,11 @@ function apply(ctx: HostCtx): void {
           documentsRoot: chatState.documentsRoot,
           dshRoot: chatState.root,
           folders,
+          // The side-chat registry: the browser half hides exactly these ids and
+          // numbers its tabs from their `seq`. It is a separate field from
+          // `folders` because the two are owned by different files and one may
+          // be unreadable while the other is fine.
+          sideChats: sideChats(),
           archived: archivedRows,
           // Host identity, not chat state: a probe (or a user) can tell one Host
           // process from the next one, which is what makes "survives a Host
@@ -999,11 +1228,17 @@ function apply(ctx: HostCtx): void {
         if (!query) return sendJson(res, 200, { items: [] })
         const domain = workspaceDomain()
         const archived = new Set(domain ? domain.global.get().archivedSessionIds ?? [] : [])
+        // Chat search answers with chats only. A side chat lives in the chat root
+        // and would otherwise match like any other chat, so the registry's ids
+        // are dropped here as well as in the browser: the query never leaves this
+        // Host, and this is the one answer the session pane cannot re-filter.
+        const sideChatIds = new Set(Object.keys(sideChats()))
         const records = await ctx.sessionQuery.listSessions()
         const chatRecords = records.filter(
           (r) => r.header && r.header.cwd && isUnderChatRoot(r.header.cwd, chatState.root)
             && r.header.origin !== SUBAGENT_ORIGIN
-            && !archived.has(r.header.id),
+            && !archived.has(r.header.id)
+            && !sideChatIds.has(r.header.id),
         )
         const byId = new Map(chatRecords.map((r) => [r.header.id, r]))
         const ids = [...byId.keys()]
@@ -1042,8 +1277,196 @@ function apply(ctx: HostCtx): void {
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
-    path: '/api/chat-manager/delete-session',
+    path: '/api/chat-manager/register-side-chat',
     handler: async (req: IncomingMessage, res: ServerResponse) => {
+      try {
+        const body = await readBody(req)
+        const childSessionId = String(body.childSessionId ?? '')
+        const parentSessionId = String(body.parentSessionId ?? '')
+        if (!childSessionId) return sendJson(res, 400, { error: 'missing childSessionId' })
+        if (!parentSessionId) return sendJson(res, 400, { error: 'missing parentSessionId' })
+        // Both ends must be stored Sessions. The registry's whole job is to say
+        // "that existing child belongs to that existing parent", and a stale id
+        // would hide a row that is not there while leaving the real side chat
+        // visible. The browser half forks through the Session Controller, which
+        // materializes the child before it calls this route.
+        if (await ctx.sessionPersistence.stat(parentSessionId) === undefined) {
+          return sendJson(res, 400, {
+            error: sideChatRefusalText('missing-parent', childSessionId, parentSessionId),
+            reason: 'missing-parent',
+          })
+        }
+        if (await ctx.sessionPersistence.stat(childSessionId) === undefined) {
+          return sendJson(res, 400, {
+            error: sideChatRefusalText('missing-child', childSessionId, parentSessionId),
+            reason: 'missing-child',
+          })
+        }
+        // The decision runs INSIDE the registry edit: its fresh read is the
+        // authoritative registry, so the number is allocated against what is on
+        // disk rather than against the snapshot this Host happened to have.
+        let seq = 0
+        let alreadyRegistered = false
+        try {
+          editSideChatRegistry((state) => {
+            const plan = planSideChatRegistration({
+              childId: childSessionId,
+              parentSessionId,
+              state,
+              parentExists: true,
+              childExists: true,
+              now: Date.now(),
+            })
+            if (!plan.ok) {
+              throw new SideChatRefusal(plan.reason, sideChatRefusalText(plan.reason, childSessionId, parentSessionId))
+            }
+            seq = plan.seq
+            alreadyRegistered = plan.alreadyRegistered
+            if (!plan.alreadyRegistered) state.sideChats[childSessionId] = plan.entry
+          })
+        } catch (err) {
+          if (err instanceof SideChatRefusal) return sendJson(res, 400, { error: err.message, reason: err.reason })
+          throw err
+        }
+        sendJson(res, 200, { ok: true, childSessionId, parentSessionId, seq, alreadyRegistered })
+      } catch (err) {
+        sendJson(res, 500, { error: errorMessage(err) })
+      }
+    },
+  }), 'dsh-chat-manager: register side-chat route')
+
+  /** One Session's durable artifact, as the delete route's read-only first phase names it. */
+  type DeleteArtifact = {
+    readonly path: string
+    readonly dir: string
+    readonly removal: ReturnType<typeof planSessionArtifactRemoval>
+  }
+
+  /**
+   * Resolve the durable artifact of one Session, writing nothing.
+   *
+   * Split out of the delete route so the side-chat cascade can prove every
+   * child deletable BEFORE the activity gate stops anything: a cascade that
+   * stops a child's running turn and only then meets the child's POSIX lease
+   * refusal has cost work for a delete that cannot happen. Each child still
+   * runs the whole route below (which resolves again), so this is a read-only
+   * preflight, never the authority.
+   * @param sid - the Session whose artifact removal is being planned.
+   * @returns the artifact (null when only accounting is left to clean) and
+   *   whether the Host still holds the Session live.
+   */
+  async function resolveDeleteArtifact(sid: string): Promise<{ artifact: DeleteArtifact | null; live: boolean }> {
+    // The Host's public live lookup (the same call the Workspace registry's
+    // own `sessionKnown` uses). Both branches below consult it: a Session the
+    // Host still holds live can grow an artifact again, so no branch may
+    // report success without one.
+    const live = ctx.get('sessions')?.get?.(sid)
+    // `list()` returns snapshots, and a snapshot carries its metadata
+    // under `.header` — there is no `.id` on the snapshot itself. Reading
+    // the id off the snapshot matched nothing, so every delete silently
+    // kept its log (the request still answered 200) and the Session
+    // returned on the next Host start. `stat` is the direct lookup that
+    // closes the same gap for a Session the listing does not carry.
+    const snapshots = await ctx.sessionPersistence.list()
+    const snapshot = snapshots.find(
+      (entry: { header?: { id?: string } }) => entry.header?.id === sid,
+    ) ?? await ctx.sessionPersistence.stat(sid)
+    if (snapshot === undefined) {
+      // The Host names no stored Session. Two very different situations reach
+      // here, and only one of them may answer 200:
+      //   - a ghost id (an archived row whose log is already gone, or a stale
+      //     client request): nothing on disk and nothing live, so the
+      //     accounting-only delete below IS the complete answer;
+      //   - a Session the Host still holds live (its artifact was removed out
+      //     of band, or became unreadable to the persistence layer — `list()`
+      //     skips an artifact whose header it cannot parse): a 200 here would
+      //     hide the row with a client tombstone while a live write handle can
+      //     still write that artifact back, i.e. the exact "deleted row comes
+      //     back" disagreement the delete route must never create.
+      // NOTE: a merely *unmaterialized* live Session never lands here — the
+      // JSONL backend lists its own created-but-unmaterialized Sessions, so it
+      // takes the artifact branch below and is refused by that branch's
+      // "reported a stored session but no log exists" error. This guard is the
+      // defensive half of the same rule for everything the listing cannot see.
+      if (live !== undefined) {
+        throw new Error(`the Host names no stored log for ${sid} yet${LIVE_DELETE_WARNING}`)
+      }
+      console.warn(`[dsh-chat-manager] delete-session: the Host reports no stored session for ${sid}; removing accounting only`)
+      return { artifact: null, live: false }
+    }
+    // The public `snapshot.location` is the contract (0.2.2+); the
+    // JSONL backend's private `locate` is only the fallback — for an
+    // older Host build, and for a pending session whose snapshot
+    // carries no location yet. Calling the hook first is what made the
+    // route depend on a private API for no reason.
+    const locationPath = typeof snapshot.location?.path === 'string' && snapshot.location.path !== ''
+      ? snapshot.location.path
+      : undefined
+    // Called ON the service, never extracted: the backend's hook reads
+    // its own state off `this` (a bare `const locate = …` call lost it
+    // and answered `Cannot read properties of undefined (reading 'root')`).
+    const locateAvailable = typeof ctx.sessionPersistence.locate === 'function'
+    let locatedPath: string | undefined
+    if (locationPath === undefined && locateAvailable) {
+      const located = ctx.sessionPersistence.locate!(snapshot.header)
+      if (typeof located?.path === 'string' && located.path !== '') locatedPath = located.path
+    }
+    const resolved = pickSessionArtifactPath({ locationPath, locateAvailable, locatedPath })
+    if ('failure' in resolved) {
+      // The two failures need different answers: one is a Host build
+      // this plugin cannot work with, the other a session the Host
+      // cannot map to an artifact.
+      throw new Error(resolved.failure === 'no-public-location-and-no-hook'
+        ? 'this Host build exposes neither snapshot.location nor sessionPersistence.locate:'
+          + ' the session log cannot be removed'
+        : `the Host named no session log for ${sid}`)
+    }
+    const artifactPath = resolved.path
+    // The resolved path names ONE generation of the log, and which one
+    // differs by source: `locate` maps the file the current format
+    // would write (`session.v4.jsonl.zstd`), while `snapshot.location`
+    // carries the backend's selected source, which for a migrated
+    // Session can be an older generation (`session.jsonl.zstd`). Either
+    // way a migrated Session keeps its other generations beside it
+    // (`session.v3.jsonl.zstd`, …), so the durable unit is the
+    // Session's own directory, not that one file name: removing only
+    // the resolved path deleted nothing at all and left the Session to
+    // reappear on the next Host start.
+    const dir = path.dirname(artifactPath)
+    // Only a directory named after this Session may go wholesale;
+    // anything else falls back to the single located file.
+    const ownsDir = path.basename(dir) === sid
+    // The one platform-split branch of this route. On POSIX the session
+    // directory IS the lease holder (its `session.lock`) and the only
+    // way to stop a live write handle from recreating the log
+    // (`open(path, 'a')` creates), so a live session is refused there
+    // rather than deleted; Windows' lease is a path-derived kernel
+    // semaphore with no file, so the delete stays safe and unchanged.
+    const removal = planSessionArtifactRemoval({
+      platform: process.platform,
+      live: live !== undefined,
+      artifactInSessionDirectory: ownsDir,
+    })
+    // Refuse BEFORE the activity gate: stopping a live session's work
+    // does not release its POSIX lease, so asking the person to stop
+    // running work for a delete that would be refused anyway only
+    // costs them that work.
+    if (removal === 'refuse-live-posix') throw new Error(POSIX_LIVE_DELETE_REFUSAL)
+    return { artifact: { path: artifactPath, dir, removal }, live: live !== undefined }
+  }
+
+  /**
+   * Delete one Session, and the side chats registered to it before it.
+   *
+   * The cascade exists because a side chat has no other way out: it never
+   * appears in the session pane, so deleting its parent without it would strand
+   * a hidden Session forever. Children are deleted by running THIS route again
+   * for each of them (see `invokeDeleteRoute`), which is what keeps every step —
+   * artifact removal, workspace accounting, pins, registries, archive — exactly
+   * the same as a standalone delete rather than a second implementation that
+   * drifts.
+   */
+  async function deleteSessionRoute(req: IncomingMessage, res: ServerResponse): Promise<void> {
       try {
         const body = await readBody(req)
         const sid = String(body.sessionId ?? '')
@@ -1057,107 +1480,10 @@ function apply(ctx: HostCtx): void {
         // running work must leave the log, the ledger and the pins as they were.
         // A failure here fails the request, so a broken delete can never
         // resurrect the session into a list.
-        let artifact: { path: string; dir: string; removal: ReturnType<typeof planSessionArtifactRemoval> } | null = null
-        // The Host's public live lookup (the same call the Workspace registry's
-        // own `sessionKnown` uses). Both branches below consult it: a Session the
-        // Host still holds live can grow an artifact again, so no branch may
-        // report success without one.
-        const live = ctx.get('sessions')?.get?.(sid)
-        const liveWarning = ' the Host still holds it live, so a later flush could write it back:'
-          + ' restart the Host and retry.'
+        let artifact: DeleteArtifact | null = null
+        let sessionLive = false
         try {
-          // `list()` returns snapshots, and a snapshot carries its metadata
-          // under `.header` — there is no `.id` on the snapshot itself. Reading
-          // the id off the snapshot matched nothing, so every delete silently
-          // kept its log (the request still answered 200) and the Session
-          // returned on the next Host start. `stat` is the direct lookup that
-          // closes the same gap for a Session the listing does not carry.
-          const snapshots = await ctx.sessionPersistence.list()
-          const snapshot = snapshots.find(
-            (entry: { header?: { id?: string } }) => entry.header?.id === sid,
-          ) ?? await ctx.sessionPersistence.stat(sid)
-          if (snapshot === undefined) {
-            // The Host names no stored Session. Two very different situations reach
-            // here, and only one of them may answer 200:
-            //   - a ghost id (an archived row whose log is already gone, or a stale
-            //     client request): nothing on disk and nothing live, so the
-            //     accounting-only delete below IS the complete answer;
-            //   - a Session the Host still holds live (its artifact was removed out
-            //     of band, or became unreadable to the persistence layer — `list()`
-            //     skips an artifact whose header it cannot parse): a 200 here would
-            //     hide the row with a client tombstone while a live write handle can
-            //     still write that artifact back, i.e. the exact "deleted row comes
-            //     back" disagreement the delete route must never create.
-            // NOTE: a merely *unmaterialized* live Session never lands here — the
-            // JSONL backend lists its own created-but-unmaterialized Sessions, so it
-            // takes the artifact branch below and is refused by that branch's
-            // "reported a stored session but no log exists" error. This guard is the
-            // defensive half of the same rule for everything the listing cannot see.
-            if (live !== undefined) {
-              throw new Error(`the Host names no stored log for ${sid} yet${liveWarning}`)
-            }
-            console.warn(`[dsh-chat-manager] delete-session: the Host reports no stored session for ${sid}; removing accounting only`)
-          } else {
-            // The public `snapshot.location` is the contract (0.2.2+); the
-            // JSONL backend's private `locate` is only the fallback — for an
-            // older Host build, and for a pending session whose snapshot
-            // carries no location yet. Calling the hook first is what made the
-            // route depend on a private API for no reason.
-            const locationPath = typeof snapshot.location?.path === 'string' && snapshot.location.path !== ''
-              ? snapshot.location.path
-              : undefined
-            // Called ON the service, never extracted: the backend's hook reads
-            // its own state off `this` (a bare `const locate = …` call lost it
-            // and answered `Cannot read properties of undefined (reading 'root')`).
-            const locateAvailable = typeof ctx.sessionPersistence.locate === 'function'
-            let locatedPath: string | undefined
-            if (locationPath === undefined && locateAvailable) {
-              const located = ctx.sessionPersistence.locate!(snapshot.header)
-              if (typeof located?.path === 'string' && located.path !== '') locatedPath = located.path
-            }
-            const resolved = pickSessionArtifactPath({ locationPath, locateAvailable, locatedPath })
-            if ('failure' in resolved) {
-              // The two failures need different answers: one is a Host build
-              // this plugin cannot work with, the other a session the Host
-              // cannot map to an artifact.
-              throw new Error(resolved.failure === 'no-public-location-and-no-hook'
-                ? 'this Host build exposes neither snapshot.location nor sessionPersistence.locate:'
-                  + ' the session log cannot be removed'
-                : `the Host named no session log for ${sid}`)
-            }
-            const artifactPath = resolved.path
-            // The resolved path names ONE generation of the log, and which one
-            // differs by source: `locate` maps the file the current format
-            // would write (`session.v4.jsonl.zstd`), while `snapshot.location`
-            // carries the backend's selected source, which for a migrated
-            // Session can be an older generation (`session.jsonl.zstd`). Either
-            // way a migrated Session keeps its other generations beside it
-            // (`session.v3.jsonl.zstd`, …), so the durable unit is the
-            // Session's own directory, not that one file name: removing only
-            // the resolved path deleted nothing at all and left the Session to
-            // reappear on the next Host start.
-            const dir = path.dirname(artifactPath)
-            // Only a directory named after this Session may go wholesale;
-            // anything else falls back to the single located file.
-            const ownsDir = path.basename(dir) === sid
-            // The one platform-split branch of this route. On POSIX the session
-            // directory IS the lease holder (its `session.lock`) and the only
-            // way to stop a live write handle from recreating the log
-            // (`open(path, 'a')` creates), so a live session is refused there
-            // rather than deleted; Windows' lease is a path-derived kernel
-            // semaphore with no file, so the delete stays safe and unchanged.
-            const removal = planSessionArtifactRemoval({
-              platform: process.platform,
-              live: live !== undefined,
-              artifactInSessionDirectory: ownsDir,
-            })
-            // Refuse BEFORE the activity gate: stopping a live session's work
-            // does not release its POSIX lease, so asking the person to stop
-            // running work for a delete that would be refused anyway only
-            // costs them that work.
-            if (removal === 'refuse-live-posix') throw new Error(POSIX_LIVE_DELETE_REFUSAL)
-            artifact = { path: artifactPath, dir, removal }
-          }
+          ({ artifact, live: sessionLive } = await resolveDeleteArtifact(sid))
         } catch (err) {
           failArtifactStage('artifact resolution failed', err)
         }
@@ -1166,7 +1492,31 @@ function apply(ctx: HostCtx): void {
         //    providers read their own registries, not the log. The 409 is a
         //    deliberate answer, so it must stay OUTSIDE the artifact
         //    try/catch above (that catch rewrites every failure into a 500).
-        const activity = await sessionActivity(sid)
+        //    The delete unit is the Session PLUS its side chats: the person
+        //    confirmed one stop for one confirmation, so the gate reports all of
+        //    their work at once. A child's running turn would otherwise surface
+        //    only after the parent's own gate had already passed.
+        // 1c) Side-chat preflight. Each child is deleted by re-entering this
+        //     route below, whose artifact phase refuses a POSIX-leased Session
+        //     before its activity gate — but that happens only AFTER this
+        //     route's gate has already stopped the child's work. Resolving
+        //     every child here, read-only and before the gate, gives the
+        //     cascade the same "refuse before stopping anything" rule the
+        //     parent's own artifact phase follows. A self-named entry (a
+        //     hand-edited registry) is ignored: re-entering this route for the
+        //     Session being deleted would recurse without deleting anything.
+        const sideChatIds = sideChatChildIds(sideChats(), sid)
+          .filter((childId) => childId !== sid)
+        for (const childId of sideChatIds) {
+          try {
+            await resolveDeleteArtifact(childId)
+          } catch (err) {
+            failArtifactStage('side-chat artifact resolution failed', err)
+          }
+        }
+        const units = [...sideChatIds, sid]
+        const activity: SessionActivity[] = []
+        for (const unit of units) activity.push(...await sessionActivity(unit))
         const gate = planActivityGate(activity, stopActivity)
         if (gate === 'refuse') {
           return sendJson(res, 409, {
@@ -1179,8 +1529,21 @@ function apply(ctx: HostCtx): void {
           // Fail closed: if the Host cannot stop that work, deleting the log
           // anyway would promise a stop that never happened. Nothing has been
           // removed yet, so a retry is safe (work already stopped stays so).
-          await stopSessionActivity(sid)
-          await settleStoppedActivity(sid)
+          for (const unit of units) {
+            await stopSessionActivity(unit)
+            await settleStoppedActivity(unit)
+          }
+        }
+        // 2b) Side-chat cascade. The children go first: a failure keeps the
+        //     parent (fail-closed) and a retry continues with what is left,
+        //     while an already-deleted child cannot come back. Each child runs
+        //     this same route, so its artifact, accounting and registry entries
+        //     are cleaned by the same steps as the parent's.
+        const deletedSideChatIds: string[] = []
+        for (const childId of sideChatIds) {
+          const outcome = await invokeDeleteRoute(childId, stopActivity)
+          if (!outcome.ok) return sendJson(res, outcome.status, outcome.body)
+          deletedSideChatIds.push(childId)
         }
         // 3) Remove the artifact. Materialize BEFORE removing, unconditionally:
         //    a Session this process still tracks may hold bytes the backend has
@@ -1220,7 +1583,7 @@ function apply(ctx: HostCtx): void {
               // live handle writes it back).
               throw new Error(
                 `the Host reported a stored session but no log exists for ${sid}`
-                + (live === undefined ? '' : `;${liveWarning}`),
+                + (sessionLive ? `;${LIVE_DELETE_WARNING}` : ''),
               )
             }
           } catch (err) {
@@ -1287,6 +1650,22 @@ function apply(ctx: HostCtx): void {
         for (const dateFolder of accounting.clearRegistryFolders) {
           editRegistry(dateFolder, (sessions) => { delete sessions[sid] }, { onCorrupt: 'leave', onAbsent: 'leave' })
         }
+        // 7b) Side-chat registry cleanup. Every delete path lands here — the
+        //     close-a-side-chat tab, the settings page, and (via the cascade in
+        //     step 1c) a deleted parent — so a registration can never outlive
+        //     the Session it hides: a surviving entry would keep a dead id out
+        //     of the lists forever and leave the browser half trying to restore
+        //     a tab on it. Best-effort like the pin and cache cleanups: the log
+        //     is already gone, and failing the request now cannot bring it back.
+        //     An id nobody registered writes nothing, so an ordinary delete
+        //     never touches this file.
+        if (isSideChat(sideChats(), sid)) {
+          try {
+            editSideChatRegistry((state) => { delete state.sideChats[sid] })
+          } catch (err) {
+            console.warn('[dsh-chat-manager] side-chat registry cleanup failed:', errorMessage(err))
+          }
+        }
         // 8) Best-effort projection-cache cleanup. The platform's
         //    session_projcache domain has no prune path (rows are written
         //    once per session and never removed), so without this a deleted
@@ -1305,11 +1684,55 @@ function apply(ctx: HostCtx): void {
         //    anywhere before this point 500s and leaves the archive intact
         //    (a broken delete can never resurrect the session into a list).
         await removeFromArchive(sid)
-        sendJson(res, 200, { ok: true })
+        // The child ids go back to the browser half, which closes their tabs:
+        // a deleted side chat must not leave a tab pointing at nothing. The
+        // field is absent for an ordinary delete, so a Session without side
+        // chats keeps exactly the answer it always had.
+        sendJson(res, 200, deletedSideChatIds.length === 0
+          ? { ok: true }
+          : { ok: true, deletedSideChatIds })
       } catch (err) {
         sendJson(res, 500, { error: errorMessage(err) })
       }
-    },
+  }
+
+  /**
+   * Run the delete route for one Session and report what it answered.
+   *
+   * The cascade needs the route's whole pipeline for a child, not a subset of
+   * it, and the pipeline is the route. Calling it through a throwaway request
+   * is how one implementation serves both: the alternative — a copy — is the
+   * one thing that would make a deleted child leave state behind that a deleted
+   * Session does not.
+   * @param sessionId - the Session to delete.
+   * @param stopActivity - whether the person already confirmed stopping its work.
+   * @returns the route's verdict, with its body when it refused.
+   */
+  async function invokeDeleteRoute(
+    sessionId: string,
+    stopActivity: boolean,
+  ): Promise<{ ok: true } | { ok: false; status: number; body: unknown }> {
+    const payload = Buffer.from(JSON.stringify({
+      sessionId,
+      ...(stopActivity ? { stopActivity: true } : {}),
+    }))
+    const req = {
+      async *[Symbol.asyncIterator]() { yield payload },
+    } as unknown as IncomingMessage
+    let status = 500
+    let body: unknown
+    const res = {
+      writeHead(code: number) { status = code },
+      end(text?: string) { body = text === undefined ? undefined : JSON.parse(text) },
+    } as unknown as ServerResponse
+    await deleteSessionRoute(req, res)
+    return status >= 200 && status < 300 ? { ok: true } : { ok: false, status, body }
+  }
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/api/chat-manager/delete-session',
+    handler: deleteSessionRoute,
   }), 'dsh-chat-manager: delete route')
 
   ctx.effect(() => ctx.webServer.register({
@@ -1402,6 +1825,10 @@ export { planSessionArtifactRemoval }
 export { DEFAULT_SECTION_MIN_HEIGHT, planSectionFillHeight } from './shared/fill-height.ts'
 export { pickSessionArtifactPath, planActivityGate, planDeleteAccounting } from './shared/delete-plan.ts'
 export { chatFolderSectionText, chatFolderState, chatFolderStateFor, chatPromptTrigger, SUBAGENT_ORIGIN } from './shared/prompt-section.ts'
+export {
+  isSideChat, nextSideChatSeq, planSideChatRegistration, readSideChatFileState, readSideChatRegistry,
+  sideChatChildIds, sideChatFolderOf, sideChatParentOf,
+} from './shared/side-chat.ts'
 export {
   ensureWindowsFolderAccess, evaluateDacl, hasTokenGroups, parseDaclSddl, parseOwnSid, parseTokenSids,
   pickSddlLine, planFolderAccess,

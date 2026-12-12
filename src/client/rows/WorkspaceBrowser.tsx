@@ -44,7 +44,7 @@ import { AnimatedRows } from './AnimatedRows.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 import { ChatSection, type ChatSearchHits } from '../addon/ChatSection.tsx'
-import { deletedIdsSource, pruneDeletedIds, runChatFlow, setChatRuntimeSnapshot } from '../addon/chat-runtime.ts'
+import { deletedIdsSource, pruneDeletedIds, runChatFlow, setChatRuntimeSnapshot, sideChatForkBaselineSource } from '../addon/chat-runtime.ts'
 import { useFillHeight } from '../addon/use-fill-height.ts'
 import { isUnderChatRoot } from '../../shared/paths.ts'
 import css from './WorkspaceBrowser.module.css'
@@ -944,11 +944,38 @@ export function WorkspaceBrowser({
     return ids
   }, [list, chatRoot])
   const deletedIds = useSyncExternalStore(deletedIdsSource.subscribe, deletedIdsSource.getSnapshot)
+  const forkBaseline = useSyncExternalStore(
+    sideChatForkBaselineSource.subscribe, sideChatForkBaselineSource.getSnapshot,
+  )
+  // Side chats are Session rows the Host registered as somebody's temporary fork:
+  // they are reachable only through that session's right sidebar, so they leave
+  // every list this pane draws. The registry (not the chat root) decides — a side
+  // chat forked from a workspace session lives outside the chat root and would
+  // otherwise show up in the workspace area. `pendingSideChats` covers the window
+  // between the fork (which updates the Session list) and the registration write
+  // (which updates the registry): without it the fresh row flashes in the chat
+  // area and then disappears.
+  const sideChatIds = useMemo(() => {
+    const ids = new Set<SessionId>()
+    const registry = chatSnapshot?.sideChats
+    if (registry !== undefined) for (const id of Object.keys(registry)) ids.add(id as SessionId)
+    const pending = chatSnapshot?.pendingSideChats
+    if (pending !== undefined) for (const id of Object.keys(pending)) ids.add(id as SessionId)
+    // The platform projects the fork into the Session list before `onCreated`
+    // runs; while one is in flight, anything absent from the pre-fork baseline
+    // is that child and is hidden from the very first render. Subscribing to the
+    // baseline is what releases concurrent sessions again once the fork ends.
+    if (forkBaseline !== null) {
+      for (const id of Object.keys(list.byId)) if (!forkBaseline.has(id)) ids.add(id as SessionId)
+    }
+    return ids
+  }, [chatSnapshot, list, forkBaseline])
   const excludedSessionIds = useMemo(() => {
     const set = new Set<SessionId>(chatSessionIds)
     for (const id of deletedIds) set.add(id)
+    for (const id of sideChatIds) set.add(id)
     return set
-  }, [chatSessionIds, deletedIds])
+  }, [chatSessionIds, deletedIds, sideChatIds])
   // A tombstone hides an attached Session until the Host process restart drops
   // it from the baseline for good; once the baseline no longer lists the id, the
   // tombstone has done its job and is released.
@@ -1595,6 +1622,7 @@ export function WorkspaceBrowser({
               currentId={mainSessionId}
               archivedFilter={archivedFilter}
               deletedSessionIds={deletedIds}
+              sideChatIds={sideChatIds}
               open={guardedOpen}
               onRenameRequest={requestSessionRename}
               onNewChat={() => { runChatFlow(startChat) }}

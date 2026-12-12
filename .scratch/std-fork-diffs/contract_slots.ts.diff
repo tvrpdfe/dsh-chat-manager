@@ -1,5 +1,5 @@
 diff --git a/upstream/contract/slots.ts b/fork/contract/slots.ts
-index 45f8564..14c25b8 100644
+index 45f8564..af8d5a0 100644
 --- upstream/contract/slots.ts
 +++ fork/contract/slots.ts
 @@ -40,10 +40,11 @@
@@ -85,7 +85,34 @@ index 45f8564..14c25b8 100644
 +  startChat: () => Promise<void>
  }
  
-@@ -425,4 +463,51 @@ export interface RowToastInjected {
+@@ -295,4 +333,11 @@ export type RowToast =
+   | { kind: 'archivedNotOpenable' }
+   | { kind: 'defaultWorkspaceFailed' }
++  /**
++   * A side chat that could not be created. `message` is already localized: the
++   * reason is either the one the fork refused with (a Session with no completed
++   * turn) or the Host's registration failure, and both are rendered by the
++   * surface that raised the request, which holds the dictionary.
++   */
++  | { kind: 'sideChatFailed'; message: string }
+   /**
+    * An explicit New Session request that failed. `message` is untranslated:
+@@ -385,4 +430,14 @@ export interface ForkSessionInjected {
+ }
+ 
++/** Side-chat action share: create one side chat of a Session and open its tab. */
++export interface SideChatMenuItemInjected {
++  /**
++   * Create a side chat for one Session and open it in that Session's right
++   * Sidebar. The Session comes on screen first when it is not there yet.
++   * @param sessionId - the Session the side chat belongs to.
++   */
++  newSideChat: (sessionId: SessionId) => void
++}
++
+ /** Rename action share: the row only raises the request; the dialog entry answers it. */
+ export interface RenameSessionInjected {
+@@ -425,4 +480,56 @@ export interface RowToastInjected {
  }
  
 +/**
@@ -97,6 +124,11 @@ index 45f8564..14c25b8 100644
 +  sessionId: SessionId
 +  /** The row's display title, named in the dialog. */
 +  displayTitle: string
++  /**
++   * How many side chats the Host will delete with this Session. Absent for a
++   * Session without any, so an ordinary delete reads exactly as it always did.
++   */
++  sideChatCount?: number
 +}
 +
 +/**
@@ -137,7 +169,7 @@ index 45f8564..14c25b8 100644
 +
  /** Props of the rename dialog entry in `shell.overlay`. */
  export type SessionRenameDialogProps =
-@@ -439,4 +524,11 @@ export type SessionArchiveConfirmProps =
+@@ -439,4 +546,11 @@ export type SessionArchiveConfirmProps =
    & PropsHooks<SessionArchiveConfirmInjected['hooks']>
  
 +/** Props of the delete-confirmation dialog entry in `shell.overlay`. */
@@ -149,7 +181,7 @@ index 45f8564..14c25b8 100644
 +
  /**
   * Props of the row toast entry in `shell.overlay`. The declared viewing store
-@@ -487,2 +579,12 @@ export type WorkspacePickerProps =
+@@ -487,2 +601,12 @@ export type WorkspacePickerProps =
    & PropsHooks<WorkspacePickerInjected['hooks']>
    & PropsLocale<'workspace'>
 +

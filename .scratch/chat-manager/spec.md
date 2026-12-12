@@ -20,9 +20,9 @@ Status: ready-for-agent
 
 ## Problem Statement
 
-DSH Web 界面的左侧边栏把所有会话混在单一工作区浏览器里：临时聊天与会话的文件读写工作区共用一套分组视图，聊天会话没有专属的磁盘归属（用户希望默认落在系统"文档"目录下按日期组织的文件夹里），会话无法删除（只能重命名/分叉/归档），已归档会话也没有任何查看、恢复或删除的入口。用户需要：
+DSH Web 界面的会话栏把所有会话混在单一工作区浏览器里：临时聊天与会话的文件读写工作区共用一套分组视图，聊天会话没有专属的磁盘归属（用户希望默认落在系统"文档"目录下按日期组织的文件夹里），会话无法删除（只能重命名/分叉/归档），已归档会话也没有任何查看、恢复或删除的入口。用户需要：
 
-1. 把左侧边栏拆成「工作区」与「聊天」两个区域，工作区保持现有全部行为，聊天区以同样视觉风格承载聊天会话；
+1. 把会话栏拆成「工作区」与「聊天」两个区域，工作区保持现有全部行为，聊天区以同样视觉风格承载聊天会话；
 2. 「新建会话」按钮能感知当前焦点（工作区 / 聊天会话 / 无焦点）并把新会话开进对应区域；
 3. 聊天会话默认落在跨平台的文档目录 `文档/DSH/年-月-日/xxxx/` 下，`xxxx` 由第一句话生成的英文短描述命名；
 4. 两个区域的会话菜单都能「删除会话」（红字、二次确认）；
@@ -36,7 +36,7 @@ DSH Web 界面的左侧边栏把所有会话混在单一工作区浏览器里：
 
 ## User Stories
 
-1. As a 用户，I want 左侧边栏拆分为「工作区」和「聊天」两个区域，so that 文件读写会话与临时聊天各归其位、互不干扰。
+1. As a 用户，I want 会话栏拆分为「工作区」和「聊天」两个区域，so that 文件读写会话与临时聊天各归其位、互不干扰。
 2. As a 用户，I want 工作区区域与改造前**完全一致**（分区头、搜索、视图选项、添加工作区、展开/收起、点击打开、悬停卡片、拖拽排序），so that 现有使用习惯不受影响。
 3. As a 用户，I want 工作区区域每个会话的「⋯」菜单在原"重命名/分叉/归档"之后多一项红色「删除会话」（垃圾桶图标），so that 我能直观识别并执行破坏性操作。
 4. As a 用户，I want 点击「删除会话」弹出二次确认对话框（说明保留文件夹边界），so that 误触不会直接销毁会话。
@@ -72,7 +72,7 @@ DSH Web 界面的左侧边栏把所有会话混在单一工作区浏览器里：
 - 浏览器半是内置 `@deepseek-ai/dsh-client-ui-workspace` 客户端源码的 **TS/TSX 分叉**（`src/client/` 从 DSH 源码检出拷贝，分叉改动见下），以 esbuild 构建为 `__ModuleLoader__.load` 工厂 bundle（仅 require 平台种子词：react/jsx-runtime、cordis、dsh-client-store、dsh-client-ui-primitives；CSS Modules 转为哈希类映射 + 工厂执行时样式注入——哈希固定以字母 `m` 前缀开头，保证 `.mXXXXXX_*` 选择器合法，数字开头的十六进制哈希会被 CSSOM 整条丢弃导致界面无样式），因此 CSS、图标、行组件、菜单行为与内置版本天然一致
   - **代价**是后续 DSH 升级不会自动跟随上游视觉，需要时可从 `packages/client/ui-workspace/src/client/` 重新签到一次（保留插件改动：`addon/`、`locales.ts` 追加键、`contract/slots.ts` 注入面、`rows/Rows.tsx` 删除菜单项、`rows/WorkspaceBrowser.tsx` 分栏/聊天区、`tree.ts` excludedSessionIds、CSS 追加类）
   - **宿主半**同为 TS 源码（`src/index.ts`）构建输出。
-  - **运行时基线（2026-11-22 对齐）**：桌面端 **0.2.2-rc.5**；`engines.dsh` = `>=0.2.2-rc.5`；客户端分叉锚 `5badb15`（0.2.1-alpha.1）；开发类型包对齐 0.2.2-rc.5。0.2.3-alpha.2 的一次性同步已撤回（rc5 缺少 `uiSession.sessionStatus` 服务与 `MarqueeText` 等原语），详细原因见 `AGENTS.md` 的宿主版本门槛。
+  - **运行时基线（2026-11-22 对齐）**：桌面端 **0.2.2-rc.5**；`engines.dsh` = `>=0.2.2-rc.5`；客户端分叉锚 `5badb15`（0.2.1-alpha.1）；开发类型包对齐 0.2.2-rc.5。0.2.3-alpha.2 的一次性同步已撤回（rc5 缺少 `uiSession.sessionStatus` 服务与 `MarqueeText` 等原语），详细原因见 `docs/agents/build-deploy.md` 的版本门槛。
 - 0.2.x 已不再需要旧的 `@deepseek-ai/dsh-client-ui-workspace` no-op shim：客户端分叉自带 `contract/slots.ts` 与槽注册，不使用旧 shim；client-modules 的 bundle purity 门禁禁止跨插件 value import，其余行声明的 ui-workspace inject 边仅作到达元数据，分叉注册自己的同名模块即可。
 
 ### 客户端：分叉改动清单
@@ -82,7 +82,7 @@ DSH Web 界面的左侧边栏把所有会话混在单一工作区浏览器里：
 3. **聊天区**：`addon/ChatSection.tsx` 渲染在工作区分栏的相邻窗格（`WorkspaceBrowser` 的 `.split`/`.pane`/`.divider`，仅 `wide` 状态，分隔条可拖拽）。复用 `sectionHeader`/`sectionLabel` CSS 与 `SessionNodeItem` 行组件（含同一套槽驱动菜单）；分区头含「聊天」标签、搜索框（防抖、本地标题过滤 + 宿主内容搜索）、「新建聊天」按钮（`IconPlusOutlineRegular`）；列表 = cwd 位于聊天根目录下、未归档、非空白（或当前空白）的会话，按时间倒序（沿用宿主 `session-controller` 的列表序，与会话自身的 `updatedAt` 降序一致；置顶行与本区当前空白行按与工作区相同的规则前置，聊天区**不设**排序开关——视图菜单里的排序/归档过滤只作用于工作区区域，而**归档过滤两区共用**：同一控件在两侧必须给出同一答案）。宽态区域按 `useFillHeight` 量出的剩余高度撑满；聊天列自己的滚动座位与滚轮隔离见「客户端：区域布局与状态」。
 4. **工作区过滤**：`tree.ts` 的 `groupByWorkspace`/`deriveGroups`/`deriveFlat` 新增 `excludedSessionIds`（聊天会话 ∪ 删除墓碑），`WorkspaceBrowser` 把它透传给 `SessionTree`/`FlatList`/`SearchResults`；日期文件夹工作区由 `orderedWorkspaceAreaWorkspaces` 排除，`ungroupedMemberIds`/`flatMemberIds` 按同一集合过滤。
 5. **文案**：`workspace` 命名空间字典（zh/en）追加删除、聊天区、聊天搜索等键；设置页归档列表与其弹窗使用插件自有 `chatManager` 命名空间。
-6. **三处 directory-flow hole 必须同时存在**：`WorkspaceBrowser` 声明 `sidebar.workspaces.directoryFlow`、`WorkspacePicker` 声明 `conversation.hero.workspace.directoryFlow`、`WorkspacePickerFactory` 声明 `workspace.picker.directoryFlow`。组合的目录选择器包把它的三条注册放进**同一个生成的 effect**里逐层 `slots.inject` 等 hole 被声明（`native` 版外面还套一层 `remoteAccess.whenAccess`，`browse` 版直接三层），任一处未声明就一步都不执行，于是侧栏头部的「添加工作区」按钮与空白会话 hero 的「添加工作区…」**一起静默消失**，而且**没有 console 错误**、boot 图里照常有 picker 那一行（`directoryFlow` 占用计数为 0 是唯一线索）。因此 rc5 的 `workspace.picker` Factory 前移进分叉（`contract/slots.ts` 的 `SlotFactoryMap` + `WorkspacePickerFactory` + `index.ts` 的 `registerFactory`）。探针只判侧栏那一个面（同一个事务，三处必然同生同灭，见验收项 9 与 AGENTS.md）。
+6. **三处 directory-flow hole 必须同时存在**：`WorkspaceBrowser` 声明 `sidebar.workspaces.directoryFlow`、`WorkspacePicker` 声明 `conversation.hero.workspace.directoryFlow`、`WorkspacePickerFactory` 声明 `workspace.picker.directoryFlow`。组合的目录选择器包把它的三条注册放进**同一个生成的 effect**里逐层 `slots.inject` 等 hole 被声明（`native` 版外面还套一层 `remoteAccess.whenAccess`，`browse` 版直接三层），任一处未声明就一步都不执行，于是会话栏头部的「添加工作区」按钮与空白会话 hero 的「添加工作区…」**一起静默消失**，而且**没有 console 错误**、boot 图里照常有 picker 那一行（`directoryFlow` 占用计数为 0 是唯一线索）。因此 rc5 的 `workspace.picker` Factory 前移进分叉（`contract/slots.ts` 的 `SlotFactoryMap` + `WorkspacePickerFactory` + `index.ts` 的 `registerFactory`）。探针只判会话栏那一个面（同一个事务，三处必然同生同灭，见验收项 9 与 `docs/agents/client-fork.md`）。
 
 ### 客户端：数据与交互机制
 

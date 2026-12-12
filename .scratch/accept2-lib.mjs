@@ -59,6 +59,16 @@ export async function openApp({ url, port, width = 1600, height = 1000, instrume
       s.onerror = () => { clearTimeout(timer); reject(new Error('ws error')); };
     });
     const t0 = Date.now();
+    // A dead debugging socket must fail the probe, not hang it: reject every
+    // pending command and record why the session ended (the side-chat probes
+    // found that clicking a Session row can end it).
+    ws.addEventListener('close', (ev) => {
+      events.push({ at: Date.now() - t0, kind: 'cdp.close', text: `code=${ev.code} reason=${ev.reason}` });
+      for (const [mid, entry] of pending) {
+        pending.delete(mid);
+        entry.reject(new Error(`cdp socket closed (${ev.code})`));
+      }
+    });
     ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data);
       if (msg.id && pending.has(msg.id)) {
@@ -80,6 +90,11 @@ export async function openApp({ url, port, width = 1600, height = 1000, instrume
       } else if (msg.method === 'Network.responseReceived') {
         const r = msg.params.response;
         events.push({ at, kind: 'net', text: `${r.status} ${r.url.slice(0, 160)}` });
+      } else if (msg.method === 'Page.javascriptDialogOpening') {
+        // A native dialog blocks every later Runtime.evaluate, which looks
+        // exactly like a hang. Record it, then dismiss it so the probe can go on.
+        events.push({ at, kind: 'dialog', text: `${msg.params.type}: ${String(msg.params.message).slice(0, 400)}` });
+        send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
       }
     };
     const send = (method, params = {}) => new Promise((resolve, reject) => {

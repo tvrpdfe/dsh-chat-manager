@@ -50,6 +50,12 @@ interface ChatSectionProps {
    */
   archivedFilter: ArchivedFilter
   deletedSessionIds: ReadonlySet<SessionId>
+  /**
+   * Registered side chats. They live in the chat root like any chat, so the
+   * membership test alone would list them here; the Host's registry is the one
+   * fact that tells a temporary fork from a chat.
+   */
+  sideChatIds: ReadonlySet<SessionId>
   open: (sessionId: SessionId) => void
   /** Open the shared rename dialog from a row title double-click. */
   onRenameRequest: (sessionId: SessionId, currentTitle: string) => void
@@ -81,7 +87,7 @@ interface ChatSectionProps {
  */
 export function ChatSection({
   wide, useSessions, useSessionStatus, useWorkspaces, useChat, usePanelInfo, renderSlot, currentId,
-  archivedFilter, deletedSessionIds, open, onRenameRequest, onNewChat, query, normalizedQuery,
+  archivedFilter, deletedSessionIds, sideChatIds, open, onRenameRequest, onNewChat, query, normalizedQuery,
   searchExpanded, searching, hits, setQuery, setSearchExpanded, t,
 }: ChatSectionProps) {
   const list = useSessions(s => s)
@@ -112,7 +118,8 @@ export function ChatSection({
     const memberIds = visibleSessionIds(list, rowState.archivedSessionIds, archivedFilter)
     return deriveFlat(list, memberIds, rowState, statuses, deletedSessionIds)
       .filter(row => isUnderChatRoot(list.byId[row.id]?.cwd, chatRoot))
-  }, [list, statuses, archivedSessionIds, pinnedSessionIds, archivedFilter, deletedSessionIds, chatRoot])
+      .filter(row => !sideChatIds.has(row.id))
+  }, [list, statuses, archivedSessionIds, pinnedSessionIds, archivedFilter, deletedSessionIds, chatRoot, sideChatIds])
 
   const shown = useMemo(() => {
     if (normalizedQuery === '') return chatNodes

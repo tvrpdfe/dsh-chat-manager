@@ -13,6 +13,9 @@ import type { SessionActivity } from '@deepseek-ai/dsh-api-workspace-controller/
 import { isUnderChatRoot } from '../../shared/paths.ts'
 import { readArchivedChatRows } from '../../shared/chat.ts'
 import type { ArchivedChatRow, ChatFolderEntry } from '../../shared/chat.ts'
+import { readSideChatRegistry } from '../../shared/side-chat.ts'
+import type { SideChatRegistry } from '../../shared/side-chat.ts'
+import { SIDE_CHAT_CASCADE_NOTE_EN, SIDE_CHAT_CASCADE_NOTE_ZH } from '../side-chat/copy.ts'
 
 export { isUnderChatRoot }
 
@@ -24,6 +27,20 @@ export interface ChatManagerState {
   folders: Record<string, ChatFolderEntry>
   /** Archived-session rows delivered by the state route (for the settings page). */
   archived: ArchivedChatRow[]
+  /**
+   * The Host's side-chat registry: child Session id → its entry. These ids are
+   * hidden from every session-pane list and search (they are only reachable
+   * through their parent's right sidebar), and their `seq` numbers the tabs.
+   */
+  sideChats: SideChatRegistry
+  /**
+   * Freshly forked children whose registration has not yet reached a state
+   * snapshot. They are hidden from the session pane like registered side chats:
+   * the fork appears in the Session list before the Host write lands, and
+   * without this set the row would flash in the chat area for that window.
+   * Entries leave the set as soon as a snapshot carries them in `sideChats`.
+   */
+  pendingSideChats: Record<string, true>
   /** True after the first state fetch settled (success or failure). */
   loaded: boolean
 }
@@ -70,7 +87,79 @@ function createSource<T>(initial: T): {
 }
 
 // ---- chat state source (HostObservable-shaped) ----
-export const chatStateSource = createSource<ChatManagerState>({ root: null, folders: {}, archived: [], loaded: false })
+export const chatStateSource = createSource<ChatManagerState>({
+  root: null, folders: {}, archived: [], sideChats: {}, pendingSideChats: {}, loaded: false,
+})
+
+/**
+ * Hide one freshly forked child until a state snapshot registers it.
+ * @param childSessionId - the child just returned by the fork.
+ */
+export function markPendingSideChat(childSessionId: string): void {
+  chatStateSource.update((current) => {
+    if (Object.hasOwn(current.sideChats, childSessionId) || current.pendingSideChats[childSessionId] === true) return current
+    return { ...current, pendingSideChats: { ...current.pendingSideChats, [childSessionId]: true } }
+  })
+}
+
+/**
+ * Release a pending hide when the child will never register (a failed
+ * registration that left it an ordinary Session, or a cleanup that removed it).
+ * @param childSessionId - the child the creation flow abandoned.
+ */
+export function clearPendingSideChat(childSessionId: string): void {
+  chatStateSource.update((current) => {
+    if (current.pendingSideChats[childSessionId] !== true) return current
+    const pendingSideChats = { ...current.pendingSideChats }
+    delete pendingSideChats[childSessionId]
+    return { ...current, pendingSideChats }
+  })
+}
+
+/**
+ * The Session ids that existed before an in-flight side-chat fork, while one is
+ * running.
+ *
+ * The platform's `sessions.fork` projects the child into the Session list BEFORE
+ * it calls `onCreated`, and a `useSyncExternalStore` render can land in that
+ * window — so the pending-id set alone is always one commit too late. Any
+ * Session id absent from this baseline is therefore hidden while the fork is in
+ * flight; the child is then covered by `pendingSideChats` (or its registration)
+ * before the baseline is dropped.
+ */
+/** The pre-fork baseline, published so the session pane re-renders when it ends. */
+const forkBaselineSource = createSource<ReadonlySet<string> | null>(null)
+const publishForkBaseline = (): void => {
+  forkBaselineSource.set(forkBaseline === null ? null : forkBaseline.ids)
+}
+
+/**
+ * The pre-fork baseline observable. `WorkspaceBrowser` subscribes so the hide
+ * set is recomputed when a fork starts and, crucially, when it ends: the memo
+ * must not keep hiding a concurrently created Session after the window closed.
+ */
+export const sideChatForkBaselineSource = forkBaselineSource
+
+let forkBaseline: { readonly ids: ReadonlySet<string>; depth: number } | null = null
+
+/**
+ * Start hiding Sessions that appear during the fork that follows.
+ * @param existingIds - the Session ids present before the fork.
+ */
+export function beginSideChatFork(existingIds: Iterable<string>): void {
+  if (forkBaseline === null) forkBaseline = { ids: new Set(existingIds), depth: 0 }
+  forkBaseline = { ids: forkBaseline.ids, depth: forkBaseline.depth + 1 }
+  publishForkBaseline()
+}
+
+/** Stop hiding new Sessions once the fork has been catalogued. */
+export function endSideChatFork(): void {
+  if (forkBaseline === null) return
+  forkBaseline = forkBaseline.depth > 1
+    ? { ids: forkBaseline.ids, depth: forkBaseline.depth - 1 }
+    : null
+  publishForkBaseline()
+}
 
 // Restore-path mask: a successful restore removes the row on disk, but a
 // failed follow-up refresh would surface the stale row again. Masked ids are
@@ -105,15 +194,29 @@ function requestChatState(): Promise<ChatManagerState> {
   const pull = ++statePullSeq
   return fetch('/api/chat-manager/state')
     .then((res) => { if (!res.ok) throw new Error(`state request failed (${res.status})`); return res.json() })
-    .then((data: { dshRoot?: unknown; folders?: unknown; archived?: unknown }) => {
+    .then((data: { dshRoot?: unknown; folders?: unknown; archived?: unknown; sideChats?: unknown }) => {
+      // An unreadable or absent registry answers `{}`: its side chats then
+      // surface as ordinary sessions, which is what they are to the platform.
+      const sideChats = readSideChatRegistry(data.sideChats)
+      // A child that is now registered needs no pending hide; one whose write is
+      // still in flight keeps it, so the row never flashes between the fork and
+      // this snapshot.
+      const pendingSideChats = { ...chatStateSource.getSnapshot().pendingSideChats }
+      for (const id of Object.keys(sideChats)) delete pendingSideChats[id]
       const snapshot: ChatManagerState = {
         root: typeof data.dshRoot === 'string' && data.dshRoot.length > 0 ? data.dshRoot : null,
         folders: data && typeof data.folders === 'object' && data.folders !== null
           ? data.folders as Record<string, ChatFolderEntry>
           : {},
         archived: readArchivedChatRows(data.archived),
+        sideChats,
+        pendingSideChats,
         loaded: true,
       }
+      // A newer pull owns the source: an older answer can carry a pre-registration
+      // `sideChats` map and would momentarily un-hide a child the newer snapshot
+      // already knows (or resurrect a stale archive mask). Drop it whole.
+      if (pull !== statePullSeq) return chatStateSource.getSnapshot()
       // The fresh archive is authoritative in both directions: a restored id
       // either vanished from the ledger (the restore landed) or is listed
       // again (a legitimate re-archive from another surface). The mask is a
@@ -207,6 +310,23 @@ export function setForgetSession(fn: ((sessionId: SessionId) => void) | null): v
   forgetSessionFn = fn
 }
 
+/**
+ * The cascade hook: told which side chats a delete also removed, before the
+ * deleted Session's own view is released, so their tabs can be closed while
+ * that Session's Sidebar is still the one on screen.
+ */
+let deletedSessionsFn: ((sessionId: SessionId, deletedSideChatIds: readonly string[]) => void) | null = null
+
+/**
+ * Wire the cascade hook.
+ * @param fn - the handler, or null when the UI unmounts.
+ */
+export function setDeletedSessionsHook(
+  fn: ((sessionId: SessionId, deletedSideChatIds: readonly string[]) => void) | null,
+): void {
+  deletedSessionsFn = fn
+}
+
 /** A delete the Host refused because the session still has running work. */
 export interface SessionDeleteBusyRequest {
   readonly sessionId: SessionId
@@ -251,23 +371,69 @@ export async function performSessionDelete(
   sessionId: SessionId,
   options: SessionDeleteOptions = {},
 ): Promise<void> {
+  const outcome = await deleteSessionOnce(sessionId, options)
+  if (outcome.status === 'busy') {
+    sessionDeleteBusySource.set({
+      sessionId,
+      displayTitle: options.displayTitle ?? '',
+      activity: outcome.activity,
+    })
+    return
+  }
+  sessionDeleteBusySource.set(null)
+}
+
+/**
+ * How one delete attempt ended: the Session is gone, or the Host refused it for
+ * running work (the caller decides whether to confirm a stop).
+ */
+export type SessionDeleteOutcome =
+  | { readonly status: 'deleted' }
+  | { readonly status: 'busy'; readonly activity: SessionActivity[] }
+
+/**
+ * Delete one Session through the plugin route, WITHOUT the busy-confirmation
+ * choreography: a 409 comes back as data.
+ *
+ * This is the half a caller that owns its own confirmation needs — the
+ * side-chat tab close does — while {@link performSessionDelete} keeps the
+ * Session row's two-step dialog on top of it. The success bookkeeping (main-view
+ * release, tombstone, list refresh, chat-state refresh) lives here so both paths
+ * leave every list in the same state.
+ * @param sessionId - the Session to delete.
+ * @param options - whether the caller already confirmed stopping running work.
+ * @returns which of the two endings happened.
+ * @throws with the Host's message for any other failure.
+ */
+export async function deleteSessionOnce(
+  sessionId: SessionId,
+  options: SessionDeleteOptions = {},
+): Promise<SessionDeleteOutcome> {
+  let data: { deletedSideChatIds?: unknown } | null = null
   try {
-    await rpcPost('/api/chat-manager/delete-session', {
+    data = await rpcPost('/api/chat-manager/delete-session', {
       sessionId,
       ...(options.stopActivity === true ? { stopActivity: true } : {}),
-    })
+    }) as { deletedSideChatIds?: unknown } | null
   } catch (err) {
     if (err instanceof RpcError && err.status === 409 && options.stopActivity !== true && isBusyPayload(err.payload)) {
-      sessionDeleteBusySource.set({
-        sessionId,
-        displayTitle: options.displayTitle ?? '',
-        activity: err.payload.activity,
-      })
-      return
+      return { status: 'busy', activity: err.payload.activity }
     }
     throw err
   }
-  sessionDeleteBusySource.set(null)
+  // The side chats that went with it (a parent's cascade). Closed BEFORE the
+  // main view is released: their tabs live in this Session's Sidebar, which is
+  // only the live one while this Session is still on screen.
+  const deletedSideChatIds = Array.isArray(data?.deletedSideChatIds)
+    ? data.deletedSideChatIds.filter((id): id is string => typeof id === 'string')
+    : []
+  if (deletedSideChatIds.length > 0) {
+    try {
+      deletedSessionsFn?.(sessionId, deletedSideChatIds)
+    } catch (err) {
+      console.warn('deleted side-chat tabs could not be closed:', err)
+    }
+  }
   // Before the baseline refresh: that refresh only drops the row, it does not
   // release the main-view retain, so the panel would otherwise stay on a
   // session that no longer exists. The Host has already deleted it, so a
@@ -281,6 +447,7 @@ export async function performSessionDelete(
   markSessionDeleted(sessionId)
   if (refreshSessionsFn !== null) refreshSessionsFn()
   await refreshChatState().catch(() => {})
+  return { status: 'deleted' }
 }
 
 // ---- New Session chat routing mirror (HostObservable-shaped) ----
@@ -371,6 +538,7 @@ export const chatManagerZh = {
   'archived.untitled': '未命名会话',
   'archived.workspacePrefix': '{name}：',
   'archived.delete.desc': '将删除会话“{name}”的聊天记录。其文件夹会保留在磁盘上。此操作不可撤销。',
+  'sideChat.cascadeNote': SIDE_CHAT_CASCADE_NOTE_ZH,
   'close': '关闭',
   'cancel': '取消',
   'time.now': '刚刚',
@@ -392,6 +560,7 @@ export const chatManagerEn = {
   'archived.untitled': 'Untitled session',
   'archived.workspacePrefix': '{name}: ',
   'archived.delete.desc': 'This deletes the conversation record of “{name}”. Its folder is kept on disk. This cannot be undone.',
+  'sideChat.cascadeNote': SIDE_CHAT_CASCADE_NOTE_EN,
   'close': 'Close',
   'cancel': 'Cancel',
   'time.now': 'now',

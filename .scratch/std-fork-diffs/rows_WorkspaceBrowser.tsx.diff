@@ -1,5 +1,5 @@
 diff --git a/upstream/rows/WorkspaceBrowser.tsx b/fork/rows/WorkspaceBrowser.tsx
-index 3c900b2..eb51add 100644
+index 3c900b2..3f49827 100644
 --- upstream/rows/WorkspaceBrowser.tsx
 +++ fork/rows/WorkspaceBrowser.tsx
 @@ -15,5 +15,8 @@
@@ -16,7 +16,7 @@ index 3c900b2..eb51add 100644
  import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
  import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 +import { ChatSection, type ChatSearchHits } from '../addon/ChatSection.tsx'
-+import { deletedIdsSource, pruneDeletedIds, runChatFlow, setChatRuntimeSnapshot } from '../addon/chat-runtime.ts'
++import { deletedIdsSource, pruneDeletedIds, runChatFlow, setChatRuntimeSnapshot, sideChatForkBaselineSource } from '../addon/chat-runtime.ts'
 +import { useFillHeight } from '../addon/use-fill-height.ts'
 +import { isUnderChatRoot } from '../../shared/paths.ts'
  import css from './WorkspaceBrowser.module.css'
@@ -124,7 +124,7 @@ index 3c900b2..eb51add 100644
 +  startChat,
    useShortcuts,
    useWorkspaceShortcuts,
-@@ -914,8 +930,122 @@ export function WorkspaceBrowser({
+@@ -914,8 +930,149 @@ export function WorkspaceBrowser({
      ? mainSessionId
      : undefined
 +  // ---- dsh-chat-manager: chat root, tombstones, and split state ----
@@ -142,11 +142,38 @@ index 3c900b2..eb51add 100644
 +    return ids
 +  }, [list, chatRoot])
 +  const deletedIds = useSyncExternalStore(deletedIdsSource.subscribe, deletedIdsSource.getSnapshot)
++  const forkBaseline = useSyncExternalStore(
++    sideChatForkBaselineSource.subscribe, sideChatForkBaselineSource.getSnapshot,
++  )
++  // Side chats are Session rows the Host registered as somebody's temporary fork:
++  // they are reachable only through that session's right sidebar, so they leave
++  // every list this pane draws. The registry (not the chat root) decides — a side
++  // chat forked from a workspace session lives outside the chat root and would
++  // otherwise show up in the workspace area. `pendingSideChats` covers the window
++  // between the fork (which updates the Session list) and the registration write
++  // (which updates the registry): without it the fresh row flashes in the chat
++  // area and then disappears.
++  const sideChatIds = useMemo(() => {
++    const ids = new Set<SessionId>()
++    const registry = chatSnapshot?.sideChats
++    if (registry !== undefined) for (const id of Object.keys(registry)) ids.add(id as SessionId)
++    const pending = chatSnapshot?.pendingSideChats
++    if (pending !== undefined) for (const id of Object.keys(pending)) ids.add(id as SessionId)
++    // The platform projects the fork into the Session list before `onCreated`
++    // runs; while one is in flight, anything absent from the pre-fork baseline
++    // is that child and is hidden from the very first render. Subscribing to the
++    // baseline is what releases concurrent sessions again once the fork ends.
++    if (forkBaseline !== null) {
++      for (const id of Object.keys(list.byId)) if (!forkBaseline.has(id)) ids.add(id as SessionId)
++    }
++    return ids
++  }, [chatSnapshot, list, forkBaseline])
 +  const excludedSessionIds = useMemo(() => {
 +    const set = new Set<SessionId>(chatSessionIds)
 +    for (const id of deletedIds) set.add(id)
++    for (const id of sideChatIds) set.add(id)
 +    return set
-+  }, [chatSessionIds, deletedIds])
++  }, [chatSessionIds, deletedIds, sideChatIds])
 +  // A tombstone hides an attached Session until the Host process restart drops
 +  // it from the baseline for good; once the baseline no longer lists the id, the
 +  // tombstone has done its job and is released.
@@ -249,7 +276,7 @@ index 3c900b2..eb51add 100644
 +  }, [list, workspaces, excludedSessionIds])
    const orderState = useMemo(
      () => ({ pinnedSessionIds, archivedSessionIds }),
-@@ -926,5 +1056,8 @@ export function WorkspaceBrowser({
+@@ -926,5 +1083,8 @@ export function WorkspaceBrowser({
      [orderState, archivedFilter],
    )
 -  const flatMemberIds = useMemo(() => sessionMemberIds(list), [list])
@@ -259,7 +286,7 @@ index 3c900b2..eb51add 100644
 +  )
    const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {
      const memberIds = workspace.sessionIds
-@@ -940,4 +1073,12 @@ export function WorkspaceBrowser({
+@@ -940,4 +1100,12 @@ export function WorkspaceBrowser({
      }
    }), [currentBlank, list.byId, orderBy, orderState, sessionOrderByAccount, workspaces])
 +  // The date-folder Workspaces the chat flow creates are chat accounting, not
@@ -272,7 +299,7 @@ index 3c900b2..eb51add 100644
 +  )
    const orderedUngroupedSessionIds = useMemo(() => {
      const baseOrder = orderBy === 'updated'
-@@ -958,9 +1099,14 @@ export function WorkspaceBrowser({
+@@ -958,9 +1126,14 @@ export function WorkspaceBrowser({
      )
    }, [currentBlank, flatMemberIds, list.byId, orderBy, orderState, sessionOrderByAccount])
 +  // The accounts whose order is live right now. Same key set as the
@@ -289,7 +316,7 @@ index 3c900b2..eb51add 100644
 +  ]), [orderedFlatSessionIds, orderedUngroupedSessionIds, orderedWorkspaceAreaWorkspaces])
    useEffect(() => {
      if (workspacePhase !== 'ready') return
-@@ -968,7 +1114,13 @@ export function WorkspaceBrowser({
+@@ -968,7 +1141,13 @@ export function WorkspaceBrowser({
        UNGROUPED_KEY,
        FLAT_SESSION_ORDER_KEY,
 -      ...workspaces.map(workspace => workspace.workspaceId),
@@ -305,7 +332,7 @@ index 3c900b2..eb51add 100644
 +  }, [actions.retainAccountKeys, workspacePhase, workspaces, chatRoot])
    useEffect(() => {
      if (list.phase !== 'ready' || workspaceReady || orderBy !== 'manual' || currentBlank === undefined) return
-@@ -1206,5 +1358,9 @@ export function WorkspaceBrowser({
+@@ -1206,5 +1385,9 @@ export function WorkspaceBrowser({
  
    return (
 -    <div className={clsx(css.root, !wide && css.rail)}>
@@ -316,7 +343,7 @@ index 3c900b2..eb51add 100644
 +    >
        <div className={css.sectionHeader}>
          {wide && (
-@@ -1339,84 +1495,122 @@ export function WorkspaceBrowser({
+@@ -1339,84 +1522,123 @@ export function WorkspaceBrowser({
        </div>}
  
 -      {/* Always-mounted seat keeps the region's flex slot while the list
@@ -434,6 +461,7 @@ index 3c900b2..eb51add 100644
 -              remote={remoteSearch}
 -              resultLimit={searchResultLimit}
 +              deletedSessionIds={deletedIds}
++              sideChatIds={sideChatIds}
 +              open={guardedOpen}
 +              onRenameRequest={requestSessionRename}
 +              onNewChat={() => { runChatFlow(startChat) }}

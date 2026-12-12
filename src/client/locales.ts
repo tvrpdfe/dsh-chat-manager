@@ -3,6 +3,7 @@
  * search, tree rows, dialogs) and the pick/add flow. Runtime failure
  * messages (wire error strings) pass through untranslated by policy.
  */
+import { SIDE_CHAT_CASCADE_NOTE_EN, SIDE_CHAT_CASCADE_NOTE_ZH } from './side-chat/copy.ts'
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
@@ -89,7 +90,7 @@ export const zh = {
   'toast.archived': '会话已归档，可',
   'toast.stoppedAndArchived': '已停止并归档，可',
   'archive.confirm.title': '停止并归档此会话？',
-  'archive.confirm.desc': '“{title}”仍有正在进行的工作。归档会先停止这些工作；之后可在侧栏筛选“全部对话（显示已归档）”中恢复会话，被停止的工作不会自动继续。',
+  'archive.confirm.desc': '“{title}”仍有正在进行的工作。归档会先停止这些工作；之后可在会话栏顶部筛选“全部对话（显示已归档）”中恢复会话，被停止的工作不会自动继续。',
   'archive.confirm.activity': '将被停止的工作',
   'archive.confirm.turn': '进行中的回合',
   'archive.confirm.subagents.one': '{n} 个运行中的子智能体：{names}',
@@ -140,6 +141,33 @@ export const zh = {
   'time.months': '{n}个月',
   'time.years': '{n}年',
   'time.ago': '{t}前',
+  // ---- side chat (侧边聊天) ----
+  'sideChat.title': '侧边聊天',
+  'sideChat.title.numbered': '侧边聊天 {n}',
+  'sideChat.guide.description': '另开一个分叉会话，不影响主会话上下文',
+  'sideChat.banner': '这是主会话的分叉，继承到分叉点为止；这里的内容不会进入主会话。',
+  'sideChat.creating': '正在创建侧边聊天…',
+  'sideChat.opening': '正在打开侧边聊天…',
+  'sideChat.failed.title': '侧边聊天没有打开',
+  'sideChat.failed.noCompletedTurn': '这个会话还没有已完成的回合，暂时不能开侧边聊天。先发一条消息并等它完成，再试一次。',
+  'sideChat.failed.generic': '创建侧边聊天失败：{message}',
+  'sideChat.failed.orphan': '侧边聊天没有登记成功，也没能删除它：它会作为普通会话出现在会话栏里。',
+  'sideChat.delete.failed': '删除侧边聊天失败：{message}',
+  'sideChat.dead.title': '该侧边聊天已不存在',
+  'sideChat.dead.desc': '它的会话已被删除。关闭这个标签页即可。',
+  'sideChat.openFailed.title': '侧边聊天没有打开',
+  'sideChat.openFailed.desc': '这个侧边聊天没能打开。关闭标签页即可，主会话不受影响。',
+  'sideChat.quote.action': '侧边聊天中引用文本',
+  'sideChat.quote.builtin': '引用文本',
+  'sideChat.menu.new': '新建侧边聊天',
+  'sideChat.delete.title': '删除侧边聊天？',
+  'sideChat.delete.desc': '只删除这个侧边聊天，主会话不受影响，删除后不可恢复。',
+  'sideChat.deleteMany.title': '删除 {n} 个侧边聊天？',
+  'sideChat.deleteMany.desc': '只删除这 {n} 个侧边聊天（{names}），主会话不受影响，删除后不可恢复。',
+  'sideChat.delete.action': '删除',
+  'sideChat.delete.pending': '删除中…',
+  'sideChat.closeTab': '关闭标签页',
+  'sideChat.cascadeNote': SIDE_CHAT_CASCADE_NOTE_ZH,
 } satisfies Record<string, string>
 
 /** The workspace namespace key union. */
@@ -226,7 +254,7 @@ export const en = {
   'toast.archived': 'Session archived. You can ',
   'toast.stoppedAndArchived': 'Session stopped and archived. You can ',
   'archive.confirm.title': 'Stop and archive this session?',
-  'archive.confirm.desc': '“{title}” still has work in progress. Archiving stops it first; you can restore the session later from the “All conversations (show archived)” filter in the sidebar, and the stopped work will not resume on its own.',
+  'archive.confirm.desc': '“{title}” still has work in progress. Archiving stops it first; you can restore the session later from the “All conversations (show archived)” filter at the top of the session pane, and the stopped work will not resume on its own.',
   'archive.confirm.activity': 'Work that will be stopped',
   'archive.confirm.turn': 'The turn in progress',
   'archive.confirm.subagents.one': '{n} running subagent: {names}',
@@ -277,4 +305,31 @@ export const en = {
   'time.months': '{n}mo',
   'time.years': '{n}y',
   'time.ago': '{t} ago',
+  // ---- side chat ----
+  'sideChat.title': 'Side chat',
+  'sideChat.title.numbered': 'Side chat {n}',
+  'sideChat.guide.description': 'Open a forked session without touching the main one’s context',
+  'sideChat.banner': 'This is a fork of the main session, inherited up to the fork point. Nothing here enters the main session.',
+  'sideChat.creating': 'Creating side chat…',
+  'sideChat.opening': 'Opening side chat…',
+  'sideChat.failed.title': 'The side chat did not open',
+  'sideChat.failed.noCompletedTurn': 'This session has no completed turn yet, so a side chat cannot be forked from it. Send a message, wait for it to finish, then try again.',
+  'sideChat.failed.generic': 'The side chat could not be created: {message}',
+  'sideChat.failed.orphan': 'The side chat could not be registered, and it could not be removed either: it will appear in the session pane as an ordinary session.',
+  'sideChat.delete.failed': 'The side chat could not be deleted: {message}',
+  'sideChat.dead.title': 'This side chat no longer exists',
+  'sideChat.dead.desc': 'Its session was deleted. Close this tab.',
+  'sideChat.openFailed.title': 'The side chat did not open',
+  'sideChat.openFailed.desc': 'This side chat could not be opened. Close the tab; the main session is unaffected.',
+  'sideChat.quote.action': 'Quote in a side chat',
+  'sideChat.quote.builtin': 'Quote text',
+  'sideChat.menu.new': 'New side chat',
+  'sideChat.delete.title': 'Delete this side chat?',
+  'sideChat.delete.desc': 'This deletes only this side chat; the main session is unaffected. It cannot be undone.',
+  'sideChat.deleteMany.title': 'Delete {n} side chats?',
+  'sideChat.deleteMany.desc': 'This deletes only these {n} side chats ({names}); the main session is unaffected. It cannot be undone.',
+  'sideChat.delete.action': 'Delete',
+  'sideChat.delete.pending': 'Deleting…',
+  'sideChat.closeTab': 'Close tab',
+  'sideChat.cascadeNote': SIDE_CHAT_CASCADE_NOTE_EN,
 } satisfies Record<WorkspaceKey, string>
