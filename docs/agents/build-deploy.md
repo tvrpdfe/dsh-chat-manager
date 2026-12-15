@@ -6,7 +6,7 @@
 
 - 安装：`npm install --legacy-peer-deps`。`@deepseek-ai/cordis` 的 `cordis-plugin-loader` peerOptional 与 npm 严格 peer 解析冲突，普通 `npm install` 会 ERESOLVE 退出。
 - `npm run build` = `node scripts/build.mjs`（esbuild：宿主 ESM + 客户端工厂形态 + `.module.css` 哈希类映射/样式注入）**+ `node scripts/verify-bundle.mjs` 门禁**。
-- `npm run typecheck` = `tsc --noEmit`。devDependencies 的 `@deepseek-ai/dsh-*` 对齐 **0.2.2-rc.5**，仅构建期使用；客户端分叉锚仍是 0.2.1-alpha.1。
+- `npm run typecheck` = `tsc --noEmit`。devDependencies 的 `@deepseek-ai/dsh-*` 对齐 **0.2.2-rc.5**，仅构建期使用；客户端分叉锚仍是 0.2.1-alpha.1。运行时已适配 **0.3.0-rc.2**（新增平台字段通过运行期兼容对象传入，不做整体上游同步）。
 - `npm run test` = `node --test "test/**/*.test.mjs"`，跑纯函数决策表，当前 105 个测试。
 - `npm run verify` = `tsc --noEmit && node scripts/build.mjs && node scripts/verify-bundle.mjs && node --test "test/**/*.test.mjs"`，零错误才算过。
 - 产物语法检查：`node --check lib/index.js lib/client.js`。
@@ -56,4 +56,6 @@
 
 ## 版本门槛
 
-**`engines.dsh` = `>=0.2.2-rc.5`**。本项目按桌面端 **0.2.2-rc.5** 对齐（2026-11-22 决定）：客户端分叉保持在 0.2.1-alpha.1 的 rc5 兼容形态，**不追 0.2.3-alpha.2**——一次性的 0.2.3 同步已撤回（其提交仍可从 `C:\Users\CHEN\Desktop\dsh-chat-manager-0.2.3-sync.bundle` 或 git reflog 找回）。0.2.3 客户端依赖 `uiSession.sessionStatus` **服务**与 `MarqueeText` 等新原语，rc5 只有 `uiSession` 上的同名属性、没有这些原语；把代码和门槛抬到 0.2.3 会让 rc5 桌面端在 client-modules 引导期 pending，`ui-sidebar` / `ui-conversation` 两个 required 条目无法激活。`engines.dsh` 保持 rc5 可满足的 `>=0.2.2-rc.5`，桌面端无需升级即可加载本插件。
+**`engines.dsh` = `>=0.2.2-rc.5`**。运行时已按桌面端安装包里的 **0.3.0-rc.2** 运行时实测（2026-12-15；隔离宿主用桌面端安装包的 CLI + `web` profile，详见 `probes.md`）：客户端外壳切到 React 19、会话转录改为按引用声明的 `conversation` facet、`conversation.content` Factory 新增必填的 `onWorkspaceSelected`。本插件用两代兼容的写法吸收这些缝（见 `client-fork.md` 与 `side-chat.md`），devDependencies 仍对齐 0.2.2-rc.5，`engines.dsh` 继续同时接受 0.2.2-rc.5 与 0.3.0-rc.2。
+
+历史：0.2.3-alpha.2 的一次性整体同步已撤回（其提交仍可从 `C:\Users\CHEN\Desktop\dsh-chat-manager-0.2.3-sync.bundle` 或 git reflog 找回）。0.2.3 客户端依赖 `uiSession.sessionStatus` 服务与 `MarqueeText` 等新原语，rc5 只有 `uiSession` 上的同名属性；当时把代码和门槛抬到 0.2.3 会让 rc5 桌面端在 client-modules 引导期 pending。现在改为按 0.3.0-rc.2 的运行期缝增量适配，不再以 0.2.3 为基线做整体同步；0.3.0 新增的 `origin: 'side'` 不采用（见 `side-chat.md`）。

@@ -1,5 +1,5 @@
 diff --git a/upstream/navigation.ts b/fork/navigation.ts
-index 61084b7..52074a5 100644
+index 61084b7..de5fb44 100644
 --- upstream/navigation.ts
 +++ fork/navigation.ts
 @@ -17,4 +17,5 @@ import type {
@@ -77,3 +77,14 @@ index 61084b7..52074a5 100644
 +
    async pinSession(sessionId: SessionId): Promise<void> {
      await this.workspaces.pinSession(sessionId)
+@@ -409,5 +459,9 @@ class UiWorkspaceService extends Service implements UiWorkspace {
+   ): void {
+     signal.throwIfAborted()
+-    const reference = this.sessions.retain(target, { source: 'mainView' })
++    // 0.3.0 assembles a Conversation only while some reference retains its
++    // `conversation` facet; without it the main view renders an empty
++    // transcript. The 0.2.x controller ignores the extra field.
++    const retainOptions = { source: 'mainView' as const, facets: { conversation: true } }
++    const reference = this.sessions.retain(target, retainOptions)
+     try {
+       signal.throwIfAborted()

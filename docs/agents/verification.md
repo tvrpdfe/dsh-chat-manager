@@ -13,14 +13,16 @@
 做法：
 
 1. 把 `~/.dsh` 复制成一次性副本：`robocopy <源> <副本> /E /XJ`（跳过 reparse point）。
-2. 随后**只需**把 `profiles/<profile>/node_modules/<插件>` 按原名重建为 junction——那是 profile 里唯一的链接。
-3. 启动：`DSH_HOME=<副本> dsh --profile cmtest --port 3199 --no-open`。
+2. 随后把该 profile 的 `node_modules` 下每个被跳过的 junction 按原名重建（`web` profile 有 `dsh-chat-manager` 与 `@dsh-external/dsh-super-injector`；`cmtest` 只有 `dsh-chat-manager`）。
+3. 启动：`DSH_HOME=<副本> dsh --profile <profile> --port 3199 --no-open`（0.2.2 的探针用 `cmtest`；0.3.0 用 `web`，见下）。
 
 **验证实例的 CLI 必须 ≥ `0.2.2-rc.5`**：布局探针依赖 0.2.2 外壳的 `[data-sidebar-scrollport]` 与 scroll-state 容器，用本机全局的旧 `dsh`（`0.2.0-rc.2`）跑只会得到「布局元素都找不到」的假红。没有 rc5 CLI 时用 `npx -y @deepseek-ai/dsh@0.2.2-rc.5 --profile cmtest --port 3199 --no-open`，并把启动行打印的**带 `?token=` 的 URL** 交给探针——裸地址返回 401 `dsh web authentication required`（本轮踩过）。
 
+2026-12-15 起也可直接用桌面端安装目录里的 0.3.0-rc.2 CLI 起隔离宿主（Node 24.22.3 由 Electron 提供，满足 0.3.0 的引擎要求）：`$env:ELECTRON_RUN_AS_NODE='1'; & $env:DSH_NODE_EXECUTABLE "$env:DSH_INSTALL_DIR\lib\bin.js" --profile web --port 3199 --no-open`。`desktop` profile 只能由 Electron 启动，CLI 用装了插件的 `web` profile，加载同一份插件客户端产物；本机 `cmtest` 副本在 0.3.0 下会报 account/Cordis inventory console 错误，要求零 console 错误的探针不要用它。探针的隔离 `DSH_HOME` / `DSH_CHAT_MANAGER_ROOT` 规则不变；0.3.0 的兼容复查记录见 `probes.md`。
+
 因为 storages/sessions 都在副本里，删除、归档、账目写入只落在副本上，实盘 `~/.dsh` 逐字不变；`.credentials.yaml` 也随副本走，模型轮次照常可用。
 
-探针脚本一律用 `process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')` 解析 home（读盘式的判断都是这种写法），而**会改动账本或拿本 home 的文件当判据的探针必须把 `DSH_HOME` 当硬闸**（未设即 exit 2，不启动浏览器）：`accept6-delete-durable`、`accept7-row-menu-delete`、`accept7-phase2`、`accept8-restore`、`accept9-live-guard`、`accept9-phase2`、`accept10*`、`accept13-delete-ui`，以及全部侧聊探针 `accept19` / `accept21`–`accept23` / `accept25`–`accept29`（它们会写 `<DSH_HOME>/dsh-chat-manager/side-chats.json`）。没有这道闸，它们会去读实盘 `~/.dsh` 的账本与日志目录，把实盘状态当成验证实例的结果（历史上 `accept6`/`accept7` 就是这样，误配时会给出假红或假绿）。
+探针脚本一律用 `process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')` 解析 home（读盘式的判断都是这种写法），而**会改动账本或拿本 home 的文件当判据的探针必须把 `DSH_HOME` 当硬闸**（未设即 exit 2，不启动浏览器）：`accept6-delete-durable`、`accept7-row-menu-delete`、`accept7-phase2`、`accept8-restore`、`accept9-live-guard`、`accept9-phase2`、`accept10*`、`accept13-delete-ui`、`accept3-settings` 的 `ACCEPT_DESTRUCTIVE=1` 分支（另要求 `DSH_CHAT_MANAGER_ROOT` 并核对 Host 的 `dshRoot`），以及全部侧边聊天探针 `accept19` / `accept21`–`accept23` / `accept25`–`accept29`（它们会写 `<DSH_HOME>/dsh-chat-manager/side-chats.json`）。没有这道闸，它们会去读实盘 `~/.dsh` 的账本与日志目录，把实盘状态当成验证实例的结果（历史上 `accept6`/`accept7` 就是这样，误配时会给出假红或假绿）。
 
 `accept25-restart` 自己起停宿主，所以要显式给 `DSH_BIN`（指向 `dsh` 的 `lib/bin.js`）与 `DSH_CHAT_MANAGER_ROOT`（它会给级联夹具一个隔离聊天根），profile 用 `DSH_PROFILE`（默认 `cmtest`；一次性 home 里装的是哪个 profile 就指哪个）——不要再把本机 npx 缓存路径写死。
 
@@ -44,10 +46,10 @@
 
 2026-11-22 实测（rc5 隔离宿主）：
 
-1. `accept3-settings` 找不到 `aria-label="设置"` 的按钮——0.2.2 把设置入口收进 DSH 左栏「更多」/账号菜单，页面文本里连「设置」二字都不出现（实测 `bodyHasSettingsText=0`）。
+1. `accept3-settings` 找不到 `aria-label="设置"` 的按钮——0.2.2 把设置入口收进 DSH 左栏「更多」/账号菜单，页面文本里连「设置」二字都不出现（实测 `bodyHasSettingsText=0`）；0.2.2 也注册了 `settings.open`（Web 默认 Mod+Alt+Comma），当时探针只找按钮所以红，后来补的快捷键兜底就是补这个缺口，但本轮没有重跑 0.2.2。
 2. `accept3-menu-pin-hover` 报「no workspace row fixture」——它的夹具要求「工作区区域里的非空白**会话行**」，而本机 home 的会话全部是聊天会话（`cwd` 在聊天根下、已按 `excludedSessionIds` 从工作区区域排除），工作区区域只剩**工作区分组行**、没有会话行（实测 `[data-row-key^="session:"]` 共 4 行、**0 行**在工作区区域；同一宿主上 `accept14` 仍能量到工作区落座的 `.list` 有 190px 内容，那 190px 是分组行）。
 
-两个探针都得按新外壳改选择器/夹具才谈得上判据，在那之前它们红不得计作回归。同一轮在同一个宿主上 `accept14-layout`（30 条）、`accept2-regress`（8 条）、`accept3-boot-chat`（12 条）、`accept3-routes`（8 条）全绿。
+`accept3-menu-pin-hover` 仍需新外壳夹具，`accept3-settings` 的快捷键兜底也需在 0.2.2 上复跑才算判据；在那之前它们的红不得计作回归。同一轮在同一个宿主上 `accept14-layout`（30 条）、`accept2-regress`（8 条）、`accept3-boot-chat`（12 条）、`accept3-routes`（8 条）全绿。
 
 ## 探针基建里有意留下的两处未修
 

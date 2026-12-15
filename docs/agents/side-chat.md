@@ -22,7 +22,7 @@
 
 标签页地址是 `dsh-resource://sidechat/session/<childSessionId>`，`src/client/side-chat/address.ts` 解析/拼装。地址是布局持久化里唯一保留的身份（平台只存 `{ id, kind, contentId, title }`，**导航参数会被丢弃**），所以子会话 id 必须编进 path。启动页的地址是 `sidebar://side-chat`（平台 `pageAddress(kind)` 恒为 `sidebar://<kind>`，不带 id），同一个 tab 类型靠解析区分两者。
 
-`ctx.resources` 的 `sidechat` provider（`src/client/index.ts`）在地址上 `sessions.retain()`，把引用交给 `SessionProvider`，标签页卸载时释放——这就是"打开标签页会激活常驻代理"的实现，也是它唯一该发生的地方。
+`ctx.resources` 的 `sidechat` provider（`src/client/index.ts`）在地址上 `sessions.retain()`，把引用交给 `SessionProvider`，标签页卸载时释放——这就是"打开标签页会激活常驻代理"的实现，也是它唯一该发生的地方。**这个引用必须带 `facets: { conversation: true }`**（0.3.0 起；见下节）。
 
 ## 面板为什么这样画
 
@@ -32,6 +32,14 @@
 
 - 面板顶部一条说明：`侧边聊天 N · 这是主会话的分叉…`，编号与把手的标题同源（`sideChatTitleText`）。
 - 恢复时**只剔除真正死掉的标签页**：登记表已加载、会话列表已就绪、该子会话既不在登记里也不在列表里、且标签属于前台会话，四条同时成立才自动关闭（并抑制删除确认）。任何一条不成立都保留标签页，由面板的「该侧边聊天已不存在」页兜底——半加载的页面不得替用户扔掉真实的侧聊。
+
+## 0.3.0 的转录 facet 与 Factory 回调
+
+0.3.0-rc.2 把会话转录改成按引用声明：`sessions.retain()` 的引用只有带 `facets: { conversation: true }` 时，ui-conversation 才会折叠事件流并发布 Conversation。没有这个 facet 时，侧边聊天标签页会正常显示编号、banner 和输入框，但转录为空：既看不到继承历史，发出的消息和回信也不会出现，console 零错误（2026-12-15 用户报告的线上症状）。`sidechat` 资源 provider 与主视图 `replaceMain` 的 `mainView` 引用都带它；0.2.x 的控制器忽略额外字段，所以同一份产物兼容两代。主视图以前只靠侧边栏 `sidebarView` 的引用偶然带上 facet，不能再依赖这一点。
+
+0.3.0 的 `conversation.content` Factory 还要求 `onWorkspaceSelected`；`SideChatConversation` 在局部 `factoryInput` 里传一个不 adopt 的 no-op。组件保留 `ui-subagent` 的 `phase`/`hero` 规则：正常侧边聊天继承转录、停在 active；分叉空会话的异常路径仍会显示 hero，但 picker 不改变主视图。平台自己的 `client-ui-sidechat` 固定 `active/hero=false`，本插件没有采用这条更严格的做法。
+
+**不采用 `sessions.fork({ origin: 'side' })`**：本插件的侧边聊天仍以普通分叉 + 自有登记表为身份来源；登记表继续是唯一身份来源。0.3.0 的 `session.list()` 不按 origin 过滤（过滤只发生在 `session.search()`），所以“列表过滤导致重启后无法再 retain”不是理由；改成平台 origin-side 属于另一项设计变更。内置 `ui-subagent` 现在也有同形的 sidebar chat（`sidebar.chat.conversation`），可按它的接法核对本插件，但不要改成依赖该包（它不提供本插件需要的删除/级联语义）。
 
 ## 登记表
 
@@ -71,7 +79,7 @@
 
 | 探针 | 守什么 |
 | --- | --- |
-| `accept19-side-chat-core` | 卡片位次与文案、创建分叉、创建瞬间聊天区不出现新行（DOM 突变观察）、标签页与标题、继承转录、主区不受影响、侧聊自己跑一个回合且父会话日志逐字节不变、登记编号、隐藏与搜索（2026-12-12 复审轮在合成夹具上 30 条全绿） |
+| `accept19-side-chat-core` | 卡片位次与文案、创建分叉、创建瞬间聊天区不出现新行（DOM 突变观察）、标签页与标题、继承转录、主区转录仍可见、侧边聊天自己跑一个回合且父会话日志逐字节不变、登记编号、隐藏与搜索（2026-12-12 复审轮在合成夹具上 30 条全绿；2026-12-15 在 0.3.0-rc.2 隔离宿主上 32 条全绿，新增回信可见与主区转录断言） |
 | `accept21-entries-close` | 行菜单入口与顺序、编号 1→2、引用入口创建并预填、关闭确认的取消/删除、删除后登记与日志（顺序断言为 `startsWith`；2026-12-12 复审轮 24/28，红项是引用 chip 的 `>` 文本表示与侧聊内浮动条，属探针旧假设，见 `probes.md`） |
 | `accept22-fixups` / `accept23-workspace-nested` | composer 内的引用标记、侧聊内浮动条只有内置按钮、收起不删除（`accept22` 2026-12-12 复审轮 7/10，红项仍是 chip 文本与工作区夹具，见 `probes.md`；`accept23` 未重跑） |
 | `accept25-restart` | 宿主重启后标签页恢复与编号、只恢复未删除的、日志缺失的"已不存在"页（最后的级联确认由 `accept26` 覆盖；收尾按钮文案已修；profile 改由 `DSH_PROFILE` 指定） |

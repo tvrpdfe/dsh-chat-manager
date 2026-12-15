@@ -27,6 +27,17 @@ export type SideChatConversationProps =
   & PropsRenderFactories
 
 /**
+ * A side chat normally inherits its parent's transcript and stays active; a
+ * fork of a blank conversation can still reach the hero, where the Workspace
+ * picker calls this callback. 0.3.0 requires it; resolving without adopting
+ * keeps that picker from touching the main view.
+ * @returns a resolved promise.
+ */
+function ignoreWorkspacePick(): Promise<void> {
+  return Promise.resolve()
+}
+
+/**
  * Render one side chat's Conversation.
  * @param props - the session-scoped standard kit plus the factory seat.
  * @returns the embedded Conversation, transcript and composer.
@@ -49,7 +60,7 @@ export function SideChatConversation({
   const summaryBlank = useSessions(state => state.byId[sessionId]?.blank)
   const settling = shellPhase === 'blank' && session.openState === 'loading' && summaryBlank !== true
   const hero = shellPhase === 'blank' && (session.openState === 'open' || summaryBlank === true)
-  const phase = settling ? 'settling' : hero ? 'hero' : 'active'
+  const phase: 'settling' | 'hero' | 'active' = settling ? 'settling' : hero ? 'hero' : 'active'
   useEffect(() => {
     const text = takeSideChatPrefill(sessionId)
     if (text === undefined) return
@@ -59,9 +70,17 @@ export function SideChatConversation({
       console.warn('dsh-chat-manager: the side chat composer did not accept the quoted text')
     }
   }, [inputActions, sessionId])
+  // 0.3.0's factory requires the Workspace picker's callback; the local
+  // variable keeps the extra field type-compatible with the 0.2.x typings.
+  const factoryInput = {
+    variant: 'embedded' as const,
+    phase,
+    hero,
+    onWorkspaceSelected: ignoreWorkspacePick,
+  }
   return renderFactorySlot(
     'conversation.content',
-    { variant: 'embedded', phase, hero },
+    factoryInput,
     { slots: { views: FixedChatConversationView } },
   )
 }

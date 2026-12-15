@@ -458,7 +458,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     beforeOpen?: (sessionId: SessionId) => void,
   ): void {
     signal.throwIfAborted()
-    const reference = this.sessions.retain(target, { source: 'mainView' })
+    // 0.3.0 assembles a Conversation only while some reference retains its
+    // `conversation` facet; without it the main view renders an empty
+    // transcript. The 0.2.x controller ignores the extra field.
+    const retainOptions = { source: 'mainView' as const, facets: { conversation: true } }
+    const reference = this.sessions.retain(target, retainOptions)
     try {
       signal.throwIfAborted()
       beforeOpen?.(reference.sessionId)

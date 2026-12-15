@@ -235,7 +235,7 @@ try {
 
   const menuItems = openedMenu.menu?.items ?? [];
   const menuLabels = menuItems.map(i => i.full);
-  check('the row menu opens with the five actions', menuItems.length === 5, JSON.stringify(menuLabels));
+  check('the row menu opens with the six actions', menuItems.length === 6, JSON.stringify(menuLabels));
   check('no menu action is listed twice', new Set(menuLabels).size === menuLabels.length, JSON.stringify(menuLabels));
   check('every menu action carries its icon', menuItems.length > 0 && menuItems.every(i => i.iconPaths > 0), JSON.stringify(menuItems.map(i => [i.full, i.iconPaths])));
   const delItem = menuItems.find(i => i.full === '删除会话');

@@ -82,7 +82,7 @@ try {
     const r = l.getBoundingClientRect();
     return { left: Math.round(r.left), top: Math.round(r.top), items: [...l.querySelectorAll('button[role=menuitem]')].map(b => (b.textContent || '').trim()) };
   })()`);
-  check('2 menu opens with the five actions', opened !== null && opened.items.length === 5, JSON.stringify(opened?.items));
+  check('2 menu opens with the six actions', opened !== null && opened.items.length === 6, JSON.stringify(opened?.items));
   if (opened === null) throw new Error('menu did not open');
   const anchored = Math.abs(opened.top - (trigger.bottom + 4)) <= 3 && Math.abs(opened.left - trigger.left) <= 3;
   check('3 list is anchored under its trigger', anchored, `list=(${opened.left},${opened.top})`);

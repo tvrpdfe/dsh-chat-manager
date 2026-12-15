@@ -232,14 +232,15 @@ try {
   await app.mouseClick(trigger.x, trigger.y);
   await sleep(400);
 
-  // 5. The menu must carry the five actions, delete last.
+  // 5. The menu must carry the six actions (the plugin's side-chat entry joins
+  //    the shipped five), delete last.
   const opened = await app.evaluate(`(() => {
     const l = document.querySelector('[role=menu]');
     if (l === null) return null;
     const r = l.getBoundingClientRect();
     return { left: Math.round(r.left), top: Math.round(r.top), items: [...l.querySelectorAll('button[role=menuitem]')].map(b => (b.textContent || '').trim()) };
   })()`);
-  check('8 the row menu opened with five actions', opened !== null && opened.items.length === 5, JSON.stringify(opened?.items));
+  check('8 the row menu opened with six actions', opened !== null && opened.items.length === 6, JSON.stringify(opened?.items));
   check('9 the menu is anchored under its trigger', opened !== null && Math.abs(opened.top - (trigger.bottom + 4)) <= 3 && Math.abs(opened.left - trigger.left) <= 3, opened === null ? 'no menu' : `list=(${opened.left},${opened.top}) trigger=(${trigger.left},${trigger.bottom})`);
   if (opened === null) throw new Error('row menu did not open');
 

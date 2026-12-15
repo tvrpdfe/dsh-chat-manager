@@ -93,7 +93,7 @@ try {
     const l = document.querySelector('[role=menu]');
     return l === null ? null : [...l.querySelectorAll('button[role=menuitem]')].map(b => (b.textContent || '').trim());
   })()`)
-  check('5 the plugin menu lists the five actions, delete included', Array.isArray(menu) && menu.length === 5 && menu.includes('删除会话'), JSON.stringify(menu))
+  check('5 the plugin menu lists the six actions, delete included', Array.isArray(menu) && menu.length === 6 && menu.includes('删除会话'), JSON.stringify(menu))
   const item = await app.evaluate(`(() => {
     const l = document.querySelector('[role=menu]');
     const b = l === null ? undefined : [...l.querySelectorAll('button[role=menuitem]')].find(x => (x.textContent || '').trim() === '删除会话');

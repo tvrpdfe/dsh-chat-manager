@@ -9,6 +9,14 @@ import { check, finish, openApp, printEvents, sleep } from './accept2-lib.mjs';
 
 const URL = process.argv[2];
 const PARENT = process.env.ACCEPT_SESSION_ID;
+// The fixture's last user prompt; its transcript is what the side chat inherits.
+const PARENT_TEXT = process.env.ACCEPT_PARENT_TEXT ?? '只回复数字';
+// The side-chat prompt asks for a computed result that is not in the prompt, so
+// seeing that result on screen proves the reply body rendered (not just a
+// completion marker or the echoed question).
+const SIDE_CHAT_QUESTION = '111111 加 222222';
+const SIDE_CHAT_PROMPT = `只回复 ${SIDE_CHAT_QUESTION} 的结果，不要解释。`;
+const EXPECTED_REPLY = '333333';
 if (!URL) { console.error('usage: node accept19-side-chat-core.mjs <url>'); process.exit(2); }
 if (!PARENT) { console.error('set ACCEPT_SESSION_ID to the fixture session id'); process.exit(2); }
 const HOME = process.env.DSH_HOME;
@@ -128,10 +136,13 @@ try {
       const banner = document.querySelector('[data-side-chat-banner]');
       const tabComposer = document.querySelector('[data-side-chat-tab] [contenteditable="true"]');
       const mainComposer = document.querySelector('[data-composer-seat] [contenteditable="true"], [data-composer-dock] [contenteditable="true"]');
+      const mainScroller = [...document.querySelectorAll('[data-conversation-scroll]')]
+        .find(el => !el.closest('[data-side-chat-tab]'));
       return {
         stripText: strip ? (strip.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : null,
         tabId: tab ? tab.getAttribute('data-side-chat-tab') : null,
         tabText: tab ? (tab.innerText || '').replace(/\\s+/g, ' ').slice(0, 500) : null,
+        mainTranscript: mainScroller ? (mainScroller.innerText || '').replace(/\\s+/g, ' ').slice(0, 1000) : null,
         hasBanner: banner !== null,
         hasTabComposer: tabComposer !== null,
         hasMainComposer: mainComposer !== null,
@@ -144,7 +155,8 @@ try {
     check('the panel shows the inheritance banner', opened.hasBanner === true);
     check('the panel hosts a composer', opened.hasTabComposer === true);
     check('the main conversation is still there', opened.hasMainComposer === true);
-    check('the tab shows the inherited transcript', (opened.tabText || '').includes('只回复数字') && (opened.tabText || '').includes('已完成'), opened.tabText);
+    check('the main conversation still shows its transcript', (opened.mainTranscript || '').includes(PARENT_TEXT), String(opened.mainTranscript));
+    check('the tab shows the inherited transcript', (opened.tabText || '').includes(PARENT_TEXT) && (opened.tabText || '').includes('已完成'), opened.tabText);
     check('the guide page was replaced by the side-chat tab', (opened.stripText || '').includes('侧边聊天 1') && (opened.stripText || '').includes('开始') === false, opened.stripText);
     check('no slot error boundary fired', opened.slotErrors.length === 0, JSON.stringify(opened.slotErrors));
 
@@ -165,30 +177,37 @@ try {
       const tabTextBefore = opened.tabText || '';
       await app.mouseClick(tabComposer.x, tabComposer.y);
       await sleep(400);
-      await app.call('Input.insertText', { text: '侧聊里回答 4' });
+      await app.call('Input.insertText', { text: SIDE_CHAT_PROMPT });
       await sleep(500);
       const typed = await app.evaluate(`(() => { const el = document.querySelector('[data-side-chat-tab] [contenteditable="true"]'); return el ? (el.innerText || '').trim() : null; })()`);
-      check('the side-chat composer accepted the text', typed !== null && typed.includes('侧聊里回答 4'), String(typed));
+      check('the side-chat composer accepted the text', typed !== null && typed.includes(SIDE_CHAT_PROMPT), String(typed));
       const send = await app.rect('[data-side-chat-tab] [aria-label="发送消息"]');
       check('the side-chat composer offers a send action', send !== null);
       if (send !== null) await app.mouseClick(send.x, send.y);
-      // The turn is done when the child's own log changes AND the question
-      // appears in its transcript; the inherited "已完成" of the parent's turn is
-      // already on screen, so text alone would answer immediately.
+      // The turn is done when the child's own log changes, the question
+      // appears, and the reply's computed result appears on screen; the
+      // inherited parent transcript is already on screen, so text alone would
+      // answer immediately.
       let recorded = false;
       let answered = false;
-      for (let i = 0; i < 150 && !(recorded && answered); i += 1) {
+      let replied = false;
+      for (let i = 0; i < 150 && !(recorded && answered && replied); i += 1) {
         await sleep(1000);
         if (!recorded) {
           const dir = sessionDir(childIds[0]);
           recorded = dir !== null && fingerprint(dir) !== childBefore;
         }
-        if (!answered) {
-          answered = await app.evaluate(`(() => { const tab = document.querySelector('[data-side-chat-tab]'); const text = tab ? (tab.innerText || '') : ''; return text.includes('侧聊里回答 4') && text !== ${JSON.stringify(tabTextBefore)}; })()`).catch(() => false);
+        if (!answered || !replied) {
+          const seen = await app.evaluate(`(() => { const tab = document.querySelector('[data-side-chat-tab]'); return tab ? (tab.innerText || '') : ''; })()`).catch(() => '');
+          answered = answered || (seen.includes(SIDE_CHAT_QUESTION) && seen !== tabTextBefore);
+          // Status chrome never contains a six-digit answer; strip separators
+          // so a formatted result (333,333) still matches.
+          replied = replied || seen.replace(/[\s,]/g, '').includes(EXPECTED_REPLY);
         }
       }
       check('the side chat recorded its own turn', recorded === true);
       check('the side-chat transcript shows the new question', answered === true);
+      check('the side-chat transcript shows the new reply', replied === true, `expected ${EXPECTED_REPLY}`);
       const after = parentDir === null ? '' : fingerprint(parentDir);
       check('the parent log is byte-identical after the side-chat turn', after === before, `before=${before.split('\n').length} after=${after.split('\n').length}`);
       const childDir = sessionDir(childIds[0]);

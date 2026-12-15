@@ -51,7 +51,7 @@ try {
   // is what the delete rode on). Either pane counts: a fresh browser profile has no
   // persisted expansion state, so the Workspace groups can start collapsed and the
   // workspace area then renders no Session rows at all.
-  check('4 the row menu still has five actions', (await app.evaluate(`(() => {
+  check('4 a row still offers its hover actions after the restart', (await app.evaluate(`(() => {
     return [...document.querySelectorAll('[data-row-key^="session:"]')]
       .filter(r => r.querySelector('[class$=_rowActions]') !== null).length;
   })()`)) > 0);

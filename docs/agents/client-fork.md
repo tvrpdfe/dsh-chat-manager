@@ -6,7 +6,7 @@
 
 ## 锚与规模
 
-**当前锚定上游 commit `5badb15`（dsh 0.2.1-alpha.1），运行时目标为桌面端 0.2.2-rc.5**：上游 22 个文件中 **13 个逐字节一致、9 个带插件增量**；插件自有文件 19 个（侧边聊天新增 `session-actions/NewSideChat.tsx` 与 `side-chat/` 下 12 个，含本轮新增的 `copy.ts`）。`.scratch/std-fork-diffs/` 已按锚定提交重新生成：它逐文件记录**上游那 22 个**文件（9 个非空 = 插件增量，13 个空 = 逐字节一致），**插件自有文件只在 `_summary.txt` 里计数（当前 19 个）、不落 diff**（脚本本来就没有上游对照物可比）。它不会自动跟随分叉，改完 `src/client/` 后要重跑一次。
+**当前锚定上游 commit `5badb15`（dsh 0.2.1-alpha.1），运行时兼容桌面端 0.2.2-rc.5 起（已实测 0.3.0-rc.2）**：上游 22 个文件中 **13 个逐字节一致、9 个带插件增量**；插件自有文件 19 个（侧边聊天新增 `session-actions/NewSideChat.tsx` 与 `side-chat/` 下 12 个，含本轮新增的 `copy.ts`）。`.scratch/std-fork-diffs/` 已按锚定提交重新生成：它逐文件记录**上游那 22 个**文件（9 个非空 = 插件增量，13 个空 = 逐字节一致），**插件自有文件只在 `_summary.txt` 里计数（当前 19 个）、不落 diff**（脚本本来就没有上游对照物可比）。它不会自动跟随分叉，改完 `src/client/` 后要重跑一次。
 
 上游 0.2.x 把会话动作**外置成槽条目**（`sidebar.workspaces.session.menu.item` / `sidebar.workspaces.session.row.action`，实现见 `session-actions/`），并新增 `pin-order.ts`、`shortcuts.ts`、`rows/AnimatedRows.tsx`——这些都必须原样签入。
 
@@ -25,15 +25,23 @@
 | `tree.ts` | `groupByWorkspace` / `deriveGroups` / `deriveFlat` 新增 `excludedSessionIds` 参数（聊天会话与墓碑不得进入工作区区域） |
 | `contract/slots.ts` | 注入面扩展：`hooks.chat`、`chatSearch`、`startChat`，以及 `DeleteSessionInjected` / `SideChatMenuItemInjected` / `SessionDeleteConfirm{Request,Injected,Props}`（后者含 409 之后的第二段确认 `hooks.deleteBusyRequest` / `settleSessionDeleteBusy` / `stopAndDeleteSession`；请求体另带 `sideChatCount`，确认框据此追加级联提示；`RowToast` 增 `sideChatFailed`）；第三处 directory-flow hole `workspace.picker.directoryFlow` 与 `SlotFactoryMap['workspace.picker']`（rc5 前移，见下） |
 | `locales.ts` | 追加 `menu.deleteSession`、`delete.session*`、`delete.busy.*`（zh/en 各 5 键，第二段确认）、`chat.*`，以及侧边聊天的 `sideChat.*`（标题/编号、guide 文案、banner、创建/失败/死链页、引用两颗按钮、行菜单项、删除确认与级联提示；zh/en 同步） |
-| `navigation.ts` | `UiWorkspace.installChatRouting` + `ChatRoutingGuards`（无参 `startSession` 在聊天焦点/无焦点时路由到新聊天）；`UiWorkspace.forgetSession`（删除成功后关闭指向该会话的主视图，判定用私有 `mainReference`，与归档路径的 `clearMain` 同一处理） |
-| `index.ts` | 注册接线：`chatManager` 字典、`chat` hook 根、删除会话槽条目 + `shell.overlay` 确认框（两段式：`deleteBusyRequest` 用 chat-runtime 的模块级 source）、`setForgetSession` 接线、`settings.section` 归档页、`installChatRouting`；两处 picker 注册共用一个 `pickerInjected(占用源)`，另加 `registerFactory('workspace.picker')`。侧边聊天：整块接在 `ctx.inject(['sidebarRightTabs', 'sidebarRight', 'resources'], …)` 里（冷启动不能让 `ctx.get` 的一次快照决定有无），含 `sidebarRightTabs` 类型注册（`side-chat`，guide order 15）、`sidechat` 资源 provider、`sidebar.right.pane.tab` / `.title` 两个 seat、行菜单条目（order 350）、关闭钩子、`shell.overlay` 删除对话框、选中浮动条的 `quote` 影子格与自有 interaction id（另 `sideCtx.inject(['uiConversation'])`，不能进 `inject`——ui-conversation 等本插件的 `uiWorkspace`） |
+| `navigation.ts` | `UiWorkspace.installChatRouting` + `ChatRoutingGuards`（无参 `startSession` 在聊天焦点/无焦点时路由到新聊天）；`UiWorkspace.forgetSession`（删除成功后关闭指向该会话的主视图，判定用私有 `mainReference`，与归档路径的 `clearMain` 同一处理）；`replaceMain` 的 `mainView` 引用带 `facets: { conversation: true }`（0.3.0 转录 facet） |
+| `index.ts` | 注册接线：`chatManager` 字典、`chat` hook 根、删除会话槽条目 + `shell.overlay` 确认框（两段式：`deleteBusyRequest` 用 chat-runtime 的模块级 source）、`setForgetSession` 接线、`settings.section` 归档页、`installChatRouting`；两处 picker 注册共用一个 `pickerInjected(占用源)`，另加 `registerFactory('workspace.picker')`。侧边聊天：整块接在 `ctx.inject(['sidebarRightTabs', 'sidebarRight', 'resources'], …)` 里（冷启动不能让 `ctx.get` 的一次快照决定有无），含 `sidebarRightTabs` 类型注册（`side-chat`，guide order 15）、`sidechat` 资源 provider（`sideChatView` 引用带 `facets: { conversation: true }`）、`sidebar.right.pane.tab` / `.title` 两个 seat、行菜单条目（order 350）、关闭钩子、`shell.overlay` 删除对话框、选中浮动条的 `quote` 影子格与自有 interaction id（另 `sideCtx.inject(['uiConversation'])`，不能进 `inject`——ui-conversation 等本插件的 `uiWorkspace`） |
 | `session-actions/RowActionToast.tsx` | `sideChatFailed` 通知（消息已本地化，直接显示）：侧聊创建失败的提示与 `createFailed` 共用一条带图标的 6s 通知 |
 | `session-actions/NewSideChat.tsx` | 插件自有：行菜单「新建侧边聊天」（order 350，分叉会话与归档之间），两区共用 |
-| `side-chat/address.ts`、`side-chat/contract.ts`、`side-chat/copy.ts`、`side-chat/definition.ts`、`side-chat/delete.ts`、`side-chat/state.ts`、`side-chat/QuoteAction.tsx`、`side-chat/SideChatConversation.tsx`、`side-chat/SideChatDeleteDialog.tsx`、`side-chat/SideChatTab.tsx`、`side-chat/SideChatTitle.tsx`、`side-chat/SideChat.module.css` | 插件自有（侧边聊天）：地址编解码；三处声明合并（`SessionReferenceSourceMap.sideChatView`、`ResourceProtocolMap.sidechat`、`SlotMap['chatManager.sideChat.conversation']`）；两个字典共用的级联提示；tab 类型与 guide 卡；创建/打开/预填交接与标题；关闭→确认→（409）停止并删除；浮动条接管与引用预填；child 会话的 embedded Conversation host 与「只画 Chat」视图；面板状态页与样式 |
+| `side-chat/address.ts`、`side-chat/contract.ts`、`side-chat/copy.ts`、`side-chat/definition.ts`、`side-chat/delete.ts`、`side-chat/state.ts`、`side-chat/QuoteAction.tsx`、`side-chat/SideChatConversation.tsx`、`side-chat/SideChatDeleteDialog.tsx`、`side-chat/SideChatTab.tsx`、`side-chat/SideChatTitle.tsx`、`side-chat/SideChat.module.css` | 插件自有（侧边聊天）：地址编解码；三处声明合并（`SessionReferenceSourceMap.sideChatView`、`ResourceProtocolMap.sidechat`、`SlotMap['chatManager.sideChat.conversation']`）；两个字典共用的级联提示；tab 类型与 guide 卡；创建/打开/预填交接与标题；关闭→确认→（409）停止并删除；浮动条接管与引用预填；child 会话的 embedded Conversation host 与「只画 Chat」视图（0.3.0 的 `onWorkspaceSelected` 传 no-op）；面板状态页与样式 |
 | `WorkspacePicker.tsx` | 锚点接口跨版本适配：0.2.2 的 `Menu` 只剩 `anchorRef`（`getAnchorRect` 已移除），没有宿主锚点时传一个恒为空的 ref —— `Menu` 的 `positioned` 因此为 false，浮层整个不挂载（与旧接口返回 `null` 矩形同一语义）；并前移 rc5 的 `surfaceFlow` + `WorkspacePickerFactory`（`workspace.picker` Factory，见下条） |
 | `addon/chat-runtime.ts`、`addon/ChatSection.tsx`、`addon/ArchivedSessionsPage.tsx`、`addon/ConfirmDeleteDialog.tsx`、`addon/use-fill-height.ts`、`session-actions/DeleteSession.tsx` | 插件自有文件，上游无对应文件；`use-fill-height.ts` 只观察滚动视口与导航兄弟、不观察区域自身（避免高度自馈），`ChatSection` 在 `.chatSection` 根上隔离滚轮、聊天列隐藏时把手势留给外壳（分叉锚在 0.2.1，没有 0.2.2 外壳的 `useSectionScroller` 接缝，所以让位策略只能自绘：外壳的 `scroll-handoff` 与这里的容器查询 + `stopPropagation` 是**两处**在决定谁拿滚轮，改任一处都要同时看另一处，`accept14-layout` 的滚轮四条（事件级两条 + 短窗口让位一条 + 有余量时的滚动位置一条）是唯一防线） |
 
 会话菜单里的「删除会话」**不是**分叉改动：它是 `session-actions/DeleteSession.tsx` 注册进 `sidebar.workspaces.session.menu.item`（order 500）的槽条目，因此 `rows/Rows.tsx`、`rows/Rows.module.css`、`rows/AnimatedRows.*`、`pin-order.ts`、`shortcuts.ts`、`stores.ts`，以及 `session-actions/` 下除插件自有 `DeleteSession.tsx` 与已带增量的 `RowActionToast.tsx` 之外的 5 个文件（`ArchiveSession.tsx`、`ForkSession.tsx`、`PinSession.tsx`、`RenameSession.tsx`、`derived.ts`）都与上游逐字节一致。侧边聊天的行菜单条目同理不是分叉改动：它是插件自有 `session-actions/NewSideChat.tsx`。
+
+## 0.3.0 的适配缝（2026-12-15）
+
+- 会话转录在 0.3.0 是按引用声明的 facet：`sessions.retain()` 必须带 `facets: { conversation: true }`。本分叉的 `replaceMain`（`navigation.ts`）与插件 side-chat 资源 provider（`index.ts`）都带；0.2.x 控制器忽略该字段。细节与用户症状见 `side-chat.md`。
+- `conversation.content` Factory 新增必填回调 `onWorkspaceSelected`；`SideChatConversation` 用局部对象传入 no-op（运行期多字段，旧类型不报错），主视图不受影响。
+- devDependencies 仍对齐 0.2.2-rc.5（构建期类型），不抬到 0.3.0；运行时已在 0.3.0-rc.2（React 19 外壳）上实测，零 console 错误。
+- 上游 **0.2.2-rc.5 已有**的 `useWorkspaceAccess`、`sidebar.session.row.trailing`、`useSectionScroller` 等能力，本分叉（锚在 0.2.1）尚未同步；它们不影响本插件的会话栏/侧边聊天功能（只有实验性 Forge 行图标等会用 trailing）。若以后整体同步上游，按上面的同步步骤重签并重跑 fork-diff。
+- 平台 `sessions.fork({ origin: 'side' })` 不采用（理由见 `side-chat.md`）。
 
 ## 对照记录（fork-diff）
 

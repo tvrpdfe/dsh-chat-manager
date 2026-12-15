@@ -1,5 +1,5 @@
 diff --git a/upstream/index.ts b/fork/index.ts
-index cdf3214..d286f67 100644
+index cdf3214..9f8feb1 100644
 --- upstream/index.ts
 +++ fork/index.ts
 @@ -1,25 +1,31 @@
@@ -304,7 +304,7 @@ index cdf3214..d286f67 100644
 +    }, SessionDeleteConfirmDialog)
    })
    ctx.slots.inject('conversation.hero.workspace', () => ctx.slots.register(
-@@ -312,9 +489,274 @@ export function apply(ctx: Context): void {
+@@ -312,9 +489,278 @@ export function apply(ctx: Context): void {
        name: 'conversation.hero.workspace',
        children: { 'conversation.hero.workspace.directoryFlow': { kind: 'single', scope: 'root' } },
 -      inject: pickerInjected,
@@ -428,7 +428,11 @@ index cdf3214..d286f67 100644
 +        for (let attempt = 0; ; attempt += 1) {
 +          if (signal.aborted) return
 +          try {
-+            reference = sessions.retain(parsed.childSessionId as SessionId, { source: 'sideChatView', signal })
++            // 0.3.0 assembles a Conversation only while some reference retains
++            // its `conversation` facet; without it the side chat renders an
++            // empty transcript. The 0.2.x controller ignores the extra field.
++            const retainOptions = { source: 'sideChatView' as const, signal, facets: { conversation: true } }
++            reference = sessions.retain(parsed.childSessionId as SessionId, retainOptions)
 +            break
 +          } catch (err) {
 +            lastError = err
@@ -580,7 +584,7 @@ index cdf3214..d286f67 100644
 +  })
  }
  
-@@ -329,2 +771,21 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
+@@ -329,2 +775,21 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
    return rpcError.code === 'workspace/session-active' ? rpcError.details.activity : undefined
  }
 +

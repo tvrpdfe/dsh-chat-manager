@@ -2,6 +2,9 @@
 // the settings page's 删除 opens the shared ConfirmDeleteDialog naming the
 // session, and 取消 dismisses it with the row still present.
 // The destructive confirm is only performed when ACCEPT_DESTRUCTIVE=1.
+// A destructive run also requires a throwaway DSH_CHAT_MANAGER_ROOT: the probe
+// verifies the Host uses that root before confirming, so the delete cannot
+// rewrite the real chat tree's registry.
 // Usage: node .scratch/accept3-settings.mjs <url>
 import { check, finish, openApp, sleep } from './accept2-lib.mjs';
 
@@ -9,6 +12,10 @@ const URL = process.argv[2];
 if (!URL) { console.error('usage: node accept3-settings.mjs <url>'); process.exit(2); }
 const PORT = Number(process.env.ACCEPT_CDP_PORT ?? 9383);
 const CONFIRM_DELETE = process.env.ACCEPT_DESTRUCTIVE === '1';
+if (CONFIRM_DELETE && (!process.env.DSH_HOME || !process.env.DSH_CHAT_MANAGER_ROOT)) {
+  console.error('refusing destructive run: set DSH_HOME to a throwaway copy of the home and DSH_CHAT_MANAGER_ROOT to a throwaway chat root');
+  process.exit(2);
+}
 
 const app = await openApp({ url: URL, port: PORT });
 
@@ -27,7 +34,11 @@ const dialogDump = () => app.evaluate(`(() => {
     const cs = getComputedStyle(d);
     const btns = [...d.querySelectorAll('button')].map(b => {
       const bcs = getComputedStyle(b);
-      return { text: (b.textContent || '').trim(), aria: b.getAttribute('aria-label'), cls: String(b.className), color: bcs.color };
+      const br = b.getBoundingClientRect();
+      return {
+        text: (b.textContent || '').trim(), aria: b.getAttribute('aria-label'), cls: String(b.className), color: bcs.color,
+        center: { x: Math.round(br.x + br.width / 2), y: Math.round(br.y + br.height / 2) },
+      };
     });
     return {
       title: (d.querySelector('h2') || {}).textContent ?? null,
@@ -74,18 +85,39 @@ try {
   const gotRows = await app.waitForApp({ attempts: 90, intervalMs: 2000 });
   await sleep(2500);
 
-  // open Settings
+  check('the page painted its session rows', gotRows === true, `gotRows=${gotRows}`);
+
+  // Open Settings. Use a direct trigger button when the shell exposes one.
+  // The 0.3.0 shell has no such button and registers Ctrl/Cmd+Alt+Comma; the
+  // rc5 shell also has no button but registers the same settings.open shortcut.
+  // This round did not rerun rc5.
   const trigger = await app.evaluate(`(() => {
     const t = [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || '') === '设置');
     if (!t) return null;
     const r = t.getBoundingClientRect();
     return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
   })()`);
-  if (!check('the page painted, with its settings button', gotRows === true && trigger !== null, `gotRows=${gotRows} trigger=${trigger !== null}`)) {
-    throw new Error('cannot open the settings page: no 设置 button');
+  if (trigger !== null) {
+    await app.mouseClick(trigger.x, trigger.y);
+  } else {
+    const primary = process.platform === 'darwin' ? 4 : 2;
+    await app.call('Input.dispatchKeyEvent', {
+      type: 'keyDown', modifiers: primary | 1, key: ',', code: 'Comma',
+      windowsVirtualKeyCode: 188, nativeVirtualKeyCode: 188,
+    });
+    await app.call('Input.dispatchKeyEvent', {
+      type: 'keyUp', modifiers: primary | 1, key: ',', code: 'Comma',
+      windowsVirtualKeyCode: 188, nativeVirtualKeyCode: 188,
+    });
   }
-  await app.mouseClick(trigger.x, trigger.y);
-  await sleep(1500);
+  let settingsOpen = false;
+  for (let i = 0; i < 20 && !settingsOpen; i += 1) {
+    await sleep(250);
+    settingsOpen = await app.evaluate(`[...document.querySelectorAll('[role=dialog]')].some(d => (d.innerText || '').includes('已归档会话'))`).catch(() => false);
+  }
+  if (!check('the settings panel opened', settingsOpen === true, `trigger=${trigger !== null}`)) {
+    throw new Error('cannot open the settings page');
+  }
 
   const navCells = await app.evaluate(`[...document.querySelectorAll('[class*=navCell]')].map(c => (c.textContent || '').trim())`);
   console.log('=== settings nav cells ===', JSON.stringify(navCells));
@@ -169,26 +201,18 @@ try {
     check('the dialog left the list untouched while it is open', rowsWhileOpen === rows.length, `${rows.length} → ${rowsWhileOpen}`);
 
     // Cancel: the dialog must close and the row must survive.
-    const cancelRect = await app.evaluate(`(() => {
-      const all = [...document.querySelectorAll('[role=dialog][aria-modal=true]')];
-      const d = all[all.length - 1];
-      if (!d) return null;
-      const b = [...d.querySelectorAll('button')].find(x => (x.textContent || '').trim() === '取消');
-      if (!b) return null;
-      const r = b.getBoundingClientRect();
-      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), cls: String(b.className) };
-    })()`);
-    if (cancelRect === null) {
+    const cancelButton = dialog.dialog?.buttons.find(b => b.text === '取消');
+    if (cancelButton === undefined) {
       check('the dialog is dismissible', false, 'no 取消 button inside the dialog');
     } else {
-      await app.mouseClick(cancelRect.x, cancelRect.y);
+      await app.mouseClick(cancelButton.center.x, cancelButton.center.y);
       await sleep(1200);
-      const afterCancel = await app.evaluate(`({
-        dialogs: [...document.querySelectorAll('[role=dialog][aria-modal=true]')].filter(d => { const r = d.getBoundingClientRect(); const cs = getComputedStyle(d); if (!(r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none')) return false; const texts = [...d.querySelectorAll('button')].map(b => (b.textContent || '').trim()); return texts.includes('取消') && texts.includes('删除') }).length,
+      const afterCancelState = await app.evaluate(`({
         rows: document.querySelectorAll('[class*=archivedRow]').length,
         navEntries: performance.getEntriesByType('navigation').length,
         rowText: (document.querySelector('[class*=archivedRow]') || {}).innerText ? document.querySelector('[class*=archivedRow]').innerText.replace(/\\n/g, ' | ') : null,
       })`);
+      const afterCancel = { ...afterCancelState, dialogs: (await dialogDump()).dialogCount };
       console.log('=== g-extra: after 取消 ===', JSON.stringify(afterCancel), '(navEntries before dialog =', navCountBefore, ')');
       console.log('=== g-extra: rows still listed ===', JSON.stringify(await archivedRows()));
       check('取消 closes the dialog', afterCancel.dialogs === 0, `dialogs=${afterCancel.dialogs}`);
@@ -198,6 +222,12 @@ try {
 
     // Optional destructive confirm.
     if (CONFIRM_DELETE) {
+      const expectedRoot = process.env.DSH_CHAT_MANAGER_ROOT;
+      const hostState = await app.evaluate(`fetch('/api/chat-manager/state').then(r => r.json())`);
+      if (!check('the Host uses the isolated chat root required for the destructive branch',
+        hostState.dshRoot === expectedRoot, `dshRoot=${hostState.dshRoot} expected=${expectedRoot}`)) {
+        throw new Error('the chat-root override is not in effect: refusing the destructive delete');
+      }
       const delRect2 = await app.evaluate(`(() => {
         const row = document.querySelector('[class*=archivedRow]');
         if (!row) return null;
@@ -207,24 +237,24 @@ try {
       })()`);
       await app.mouseClick(delRect2.x, delRect2.y);
       await sleep(1000);
-      const confirmRect = await app.evaluate(`(() => {
-        const d = document.querySelector('[role=dialog][aria-modal=true]');
-        const b = [...d.querySelectorAll('button')].find(x => (x.textContent || '').trim() === '删除');
-        const r = b.getBoundingClientRect();
-        return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
-      })()`);
-      await app.mouseClick(confirmRect.x, confirmRect.y);
-      await sleep(3000);
-      const afterConfirm = await app.evaluate(`({
-        dialog: document.querySelector('[role=dialog][aria-modal=true]') !== null,
-        rows: document.querySelectorAll('[class*=archivedRow]').length,
-        navEntries: performance.getEntriesByType('navigation').length,
-        emptyText: document.body.innerText.includes('暂无已归档会话'),
-      })`);
-      console.log('=== g-extra DESTRUCTIVE: after confirm ===', JSON.stringify(afterConfirm));
-      check('the confirmed delete closes the dialog', afterConfirm.dialog === false, JSON.stringify(afterConfirm));
-      check('the confirmed delete drops the row', afterConfirm.rows === rows.length - 1, `${rows.length} → ${afterConfirm.rows}`);
-      check('the confirmed delete needs no page reload', afterConfirm.navEntries === navCountBefore, `${navCountBefore} → ${afterConfirm.navEntries}`);
+      const confirmDialog = await dialogDump();
+      const confirmButton = confirmDialog.dialog?.buttons.find(b => b.text === '删除');
+      if (confirmButton === undefined) {
+        check('the destructive confirmation is reachable', false, JSON.stringify(confirmDialog.dialog));
+      } else {
+        await app.mouseClick(confirmButton.center.x, confirmButton.center.y);
+        await sleep(3000);
+        const afterConfirmState = await app.evaluate(`({
+          rows: document.querySelectorAll('[class*=archivedRow]').length,
+          navEntries: performance.getEntriesByType('navigation').length,
+          emptyText: document.body.innerText.includes('暂无已归档会话'),
+        })`);
+        const afterConfirm = { ...afterConfirmState, dialogs: (await dialogDump()).dialogCount };
+        console.log('=== g-extra DESTRUCTIVE: after confirm ===', JSON.stringify(afterConfirm));
+        check('the confirmed delete closes the dialog', afterConfirm.dialogs === 0, JSON.stringify(afterConfirm));
+        check('the confirmed delete drops the row', afterConfirm.rows === rows.length - 1, `${rows.length} → ${afterConfirm.rows}`);
+        check('the confirmed delete needs no page reload', afterConfirm.navEntries === navCountBefore, `${navCountBefore} → ${afterConfirm.navEntries}`);
+      }
     }
   }
 

@@ -194,15 +194,35 @@ try {
   check('7 S kept its log while archived', dirsOf(sid).length > 0, JSON.stringify(dirsOf(sid)));
 
   // 3. Open settings → 已归档会话 and restore it with a real mouse.
+  // Open Settings. The 0.3.0 shell has no 设置 button; it registers the same
+  // Ctrl/Cmd+Alt+Comma settings.open shortcut as the rc5 shell. Prefer the
+  // button when a shell exposes one.
   const gear = await app.evaluate(`(() => {
     const t = [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || '') === '设置');
     if (!t) return null;
     const r = t.getBoundingClientRect();
     return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
   })()`);
-  if (gear === null) throw new Error('no 设置 button');
-  await app.mouseClick(gear.x, gear.y);
-  await sleep(1800);
+  if (gear !== null) {
+    await app.mouseClick(gear.x, gear.y);
+  } else {
+    const primary = process.platform === 'darwin' ? 4 : 2;
+    await app.call('Input.dispatchKeyEvent', {
+      type: 'keyDown', modifiers: primary | 1, key: ',', code: 'Comma',
+      windowsVirtualKeyCode: 188, nativeVirtualKeyCode: 188,
+    });
+    await app.call('Input.dispatchKeyEvent', {
+      type: 'keyUp', modifiers: primary | 1, key: ',', code: 'Comma',
+      windowsVirtualKeyCode: 188, nativeVirtualKeyCode: 188,
+    });
+  }
+  let settingsOpen = false;
+  for (let i = 0; i < 20 && !settingsOpen; i += 1) {
+    await sleep(250);
+    settingsOpen = await app.evaluate(`[...document.querySelectorAll('[role=dialog]')].some(d => (d.innerText || '').includes('已归档会话'))`).catch(() => false);
+  }
+  check('7b the settings panel opened', settingsOpen === true, `trigger=${gear !== null}`);
+  if (!settingsOpen) throw new Error('cannot open the settings page');
   const nav = await app.evaluate(`(() => {
     const c = [...document.querySelectorAll('[class*=navCell]')].find(x => (x.textContent || '').includes('已归档会话'));
     if (!c) return null;

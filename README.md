@@ -84,7 +84,7 @@ DSH（DeepSeek Harness）的会话管理插件，**Web UI 与桌面端通用**�
 
 ## 环境要求
 
-- **DSH ≥ 0.2.2-rc.5**（Web UI 与桌面端都要求）。
+- **DSH ≥ 0.2.2-rc.5**（Web UI 与桌面端都要求；已在 0.3.0-rc.2 上实测）。
 - **Node.js 22.19+**（Web UI，以及桌面端用本地路径安装时需要）。
 - **pnpm**：用 DSH CLI 安装插件时需要（Web UI）。
 - Windows 已实测；Linux / macOS 已支持，尚未实测。
@@ -185,6 +185,10 @@ dsh plugin --profile web add "link:$((Get-Location).Path)"
 **一个界面生效了，另一个没有？**
 
 两个 profile 是独立的。两个界面都用的话，需要各装一次；只用一个界面，就只要装那一个。
+
+**升级到 DSH 0.3.0 后，侧边聊天只有输入框、看不到历史也看不到回信？**
+
+这是旧版插件遇到的 0.3.0 兼容问题：0.3.0 的会话转录按引用声明，没有声明 `conversation` 的引用时标签页不报错但转录为空。插件已修复；更新仓库后重新 `npm run build`，再重启 DSH（Web UI 按 Ctrl+F5，桌面端完全退出再启动）即可。
 
 **删除了会话，文件夹怎么还在？**
 

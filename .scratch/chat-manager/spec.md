@@ -72,7 +72,7 @@ DSH Web 界面的会话栏把所有会话混在单一工作区浏览器里：临
 - 浏览器半是内置 `@deepseek-ai/dsh-client-ui-workspace` 客户端源码的 **TS/TSX 分叉**（`src/client/` 从 DSH 源码检出拷贝，分叉改动见下），以 esbuild 构建为 `__ModuleLoader__.load` 工厂 bundle（仅 require 平台种子词：react/jsx-runtime、cordis、dsh-client-store、dsh-client-ui-primitives；CSS Modules 转为哈希类映射 + 工厂执行时样式注入——哈希固定以字母 `m` 前缀开头，保证 `.mXXXXXX_*` 选择器合法，数字开头的十六进制哈希会被 CSSOM 整条丢弃导致界面无样式），因此 CSS、图标、行组件、菜单行为与内置版本天然一致
   - **代价**是后续 DSH 升级不会自动跟随上游视觉，需要时可从 `packages/client/ui-workspace/src/client/` 重新签到一次（保留插件改动：`addon/`、`locales.ts` 追加键、`contract/slots.ts` 注入面、`rows/Rows.tsx` 删除菜单项、`rows/WorkspaceBrowser.tsx` 分栏/聊天区、`tree.ts` excludedSessionIds、CSS 追加类）
   - **宿主半**同为 TS 源码（`src/index.ts`）构建输出。
-  - **运行时基线（2026-11-22 对齐）**：桌面端 **0.2.2-rc.5**；`engines.dsh` = `>=0.2.2-rc.5`；客户端分叉锚 `5badb15`（0.2.1-alpha.1）；开发类型包对齐 0.2.2-rc.5。0.2.3-alpha.2 的一次性同步已撤回（rc5 缺少 `uiSession.sessionStatus` 服务与 `MarqueeText` 等原语），详细原因见 `docs/agents/build-deploy.md` 的版本门槛。
+  - **运行时基线**：桌面端 0.2.2-rc.5 仍是最低支持版本；**0.3.0-rc.2 已兼容并实测（2026-12-15；覆盖 `accept19-side-chat-core`、`accept7-row-menu-delete` + `accept7-phase2`、`accept8-restore` + `accept8-phase2` 与 `accept3-settings`；行菜单删除与归档恢复的重启持久性已在 0.3.0 用探针重跑，`accept6-*` 设置页删除持久性未在 0.3.0 重跑，记录见 `docs/agents/probes.md` 的 0.3.0 兼容复查）**——客户端 React 19 外壳、会话转录按 `conversation` facet 组装、`conversation.content` 的 `onWorkspaceSelected` 都通过两代兼容的写法吸收，详见 `docs/agents/build-deploy.md`、`docs/agents/side-chat.md`。`engines.dsh` = `>=0.2.2-rc.5`；客户端分叉锚 `5badb15`（0.2.1-alpha.1）；开发类型包仍对齐 0.2.2-rc.5。0.2.3-alpha.2 的一次性整体同步已撤回（rc5 缺少 `uiSession.sessionStatus` 服务与 `MarqueeText` 等原语），历史原因见 `docs/agents/build-deploy.md` 的版本门槛。
 - 0.2.x 已不再需要旧的 `@deepseek-ai/dsh-client-ui-workspace` no-op shim：客户端分叉自带 `contract/slots.ts` 与槽注册，不使用旧 shim；client-modules 的 bundle purity 门禁禁止跨插件 value import，其余行声明的 ui-workspace inject 边仅作到达元数据，分叉注册自己的同名模块即可。
 
 ### 客户端：分叉改动清单
@@ -168,11 +168,11 @@ DSH Web 界面的会话栏把所有会话混在单一工作区浏览器里：临
     - boot 探针断言"画出会话行、无槽错误、聊天区与分栏/分隔条都在、两区标题、新建聊天按钮、零 console 错误、view store 在 2s 空闲里不再被写"（最后一条是自馈环的判据，比固定上限更耐改）
     - 设置页探针断言"栏目注册、无 `time.*` 键名泄漏、**至少一条归档行**且标题与相对时间都渲染出来、删除按钮打开唯一确认框并点名该会话、取消后行仍在且无整页刷新"（**空归档按失败处理**：夹具缺失不得当绿灯）
     - 路由探针断言五条路由的状态码与响应形状、未注册路径不返回 200
-    - 菜单/置顶探针断言"悬停才出现动作条且每个动作有真实盒子与图标、菜单五项不重复且删除项配色与其余项不同、置顶/取消置顶在宿主账本 `workspace.json` 里生效、重载后仍生效、分组顺序里带 `[PIN]` 标记"。
+    - 菜单/置顶探针断言"悬停才出现动作条且每个动作有真实盒子与图标、菜单六项不重复且删除项配色与其余项不同、置顶/取消置顶在宿主账本 `workspace.json` 里生效、重载后仍生效、分组顺序里带 `[PIN]` 标记"。
   - 另有**不需要宿主与浏览器的只读窗口检查** `accept12-window-check.mjs`（读聊天登记表 + 按 zstd 帧解压会话日志，断言聊天会话的**首次**提示词已带那一节、且日期文件夹根没有散落文件——本次"首轮窗口"的验收判据就靠它，可直接对实盘跑）
   - 删除类断言见验收项 2/3 里点名的三个探针，归档恢复见验收项 4 的 `accept8-restore.mjs` + `accept8-phase2.mjs`，删除的诚实边界（活跃拒绝 / 重启后幽灵行可删）见验收项 4b 的 `accept9-live-guard.mjs` + `accept9-phase2.mjs`
-  - **探针夹具纪律**：删除路由第 ④ 步会改写**实盘聊天根**（不随 `DSH_HOME` 隔离）的 `.dsh-chat.json`，所以删除类探针的夹具必须是探针自建的聊天会话（当前空白聊天 + 一轮真实对话，事后删掉自己的空文件夹）——拿复制来的真实聊天会话当夹具会摘掉用户的登记
-  - **`DSH_HOME` 是硬闸**：`accept6-delete-durable`、`accept7-row-menu-delete`、`accept7-phase2`、`accept8-restore`、`accept9-live-guard`、`accept9-phase2`、`accept10*` 未设该变量一律 exit 2（不启动浏览器）——它们的判据全部来自**那个 home 的磁盘文件**（归档账本、会话目录清单与字节数），未设时读到的会是实盘 `~/.dsh`，把实盘状态当成验证实例的结果（假红或假绿都可能）
+  - **探针夹具纪律**：删除路由第 ④ 步会改写**聊天根**（不随 `DSH_HOME` 隔离）的 `.dsh-chat.json`，所以删除类探针要么夹具是探针自建的聊天会话，要么宿主显式隔离到探针自己的聊天根（`DSH_CHAT_MANAGER_ROOT`）并在删除前核对 Host 的 `dshRoot`（`accept3-settings` 的破坏性分支走后者）——拿复制来的真实聊天会话当夹具且又指向实盘聊天根会摘掉用户的登记
+  - **`DSH_HOME` 是硬闸**：`accept6-delete-durable`、`accept7-row-menu-delete`、`accept7-phase2`、`accept8-restore`、`accept9-live-guard`、`accept9-phase2`、`accept10*` 未设该变量一律 exit 2（不启动浏览器）；`accept3-settings` 的 `ACCEPT_DESTRUCTIVE=1` 分支也要求该变量，且另要求 `DSH_CHAT_MANAGER_ROOT` 并核对 Host 的 `dshRoot`——它们的判据全部来自**那个 home 的磁盘文件**（归档账本、会话目录清单与字节数），未设时读到的会是实盘 `~/.dsh`，把实盘状态当成验证实例的结果（假红或假绿都可能）
   - **ACL 类探针共享 `.scratch/accept-acl-lib.mjs`**：按 **SID** 读 `icacls /save` 的 UTF-16LE 描述符来认"本账户自己的 ACE"，不再用 `icacls <dir>` 的文本清单比 `USERDOMAIN\USERNAME`——后者正是插件旧实现在非 ASCII 账户名上假绿的那个坑（控制台代码页解码后永远匹配不上）
   - Windows 聊天文件夹可预置性见验收项 4c 的 `accept10-chat-folder-acl.mjs` + `accept10-phase2.mjs`（同样要求显式 `DSH_HOME` **与**显式 `DSH_CHAT_MANAGER_ROOT`：那里的隔离聊天根由操作者用 `/inheritance:r` 造成只剩 `BUILTIN\Users:(OI)(CI)(M)`，探针断言根上没有任何授予该用户的完全控制项——负面对照文件夹则是探针自己在只继承 Modify 的父目录里造的；这样既不碰实盘 `E:\Documents\DSH`，又能复现"父目录缺 `CREATOR OWNER`"这一致病形状），以及验收项 4d 的 `accept11-acl-deny-shapes.mjs`（**单阶段、不需要宿主**，只在自己造的 `%TEMP%\dsh-accept11-*` 里造出四类 ACL 形状）
   - **夹具/收尾的三个坑（本轮各踩过一次）**：

@@ -608,7 +608,11 @@ export function apply(ctx: Context): void {
         for (let attempt = 0; ; attempt += 1) {
           if (signal.aborted) return
           try {
-            reference = sessions.retain(parsed.childSessionId as SessionId, { source: 'sideChatView', signal })
+            // 0.3.0 assembles a Conversation only while some reference retains
+            // its `conversation` facet; without it the side chat renders an
+            // empty transcript. The 0.2.x controller ignores the extra field.
+            const retainOptions = { source: 'sideChatView' as const, signal, facets: { conversation: true } }
+            reference = sessions.retain(parsed.childSessionId as SessionId, retainOptions)
             break
           } catch (err) {
             lastError = err
